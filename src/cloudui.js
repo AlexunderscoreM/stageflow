@@ -7,7 +7,7 @@
   const $ = (s) => document.querySelector(s);
   const SETUP_URL = 'https://github.com/AlexunderscoreM/stageflow/blob/main/docs/cloud-setup.md';
   const S = { status: null, cloudSets: [], pendingEmail: '', lastSummary: null };
-  const WEB = !!(native && native.web);
+  const WEB = !!(native && (native.web || native.cloudOnly));   // library lives in the cloud (web app, or desktop with a cloud project)
 
   if (!C) { const b = $('#btnAccount'); if (b) b.style.display = 'none'; window.StageCloud = { decorateSetCard() {}, renderCloudOnly() {}, afterSave() {} }; return; }
 
@@ -66,7 +66,11 @@
         <div class="acct-msg">${esc(msg)}</div>
         <div class="modal-actions"><button class="filled" id="cfgSave">Connect</button></div>`;
       $('#cfgSave').onclick = async () => {
-        try { await call('setConfig', { url: $('#cfgUrl').value, key: $('#cfgKey').value }); await refreshStatus(); renderAccount(); } catch (e) { renderAccount(e.message); }
+        try {
+          await call('setConfig', { url: $('#cfgUrl').value, key: $('#cfgKey').value });
+          if (native.platform !== 'web' && !native.cloudOnly) { location.reload(); return; }   // desktop: switch to the cloud library
+          await refreshStatus(); renderAccount();
+        } catch (e) { renderAccount(e.message); }
       };
       return;
     }

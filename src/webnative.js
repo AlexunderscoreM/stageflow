@@ -1,11 +1,22 @@
 'use strict';
-/* StageFlow on the web (GitHub Pages): stands in for the desktop app's native layer.
-   The "library" is the team's StageFlow Cloud (Supabase): every set and segment lives in the cloud,
-   so changes made by anyone on the team show up for everyone. Loads before app.js; does nothing in the
-   desktop app (which provides window.stageflowNative itself) or when opened with ?local=1. */
+/* StageFlow's library is the team's StageFlow Cloud (Supabase): every set and segment lives online, so
+   changes made by anyone on the team show up for everyone and nothing is kept on the computer.
+   - Web (GitHub Pages): stands in for the desktop app's native layer.
+   - Desktop: wraps the desktop bridge (window.stageflowDesktop) so file dialogs, printing and menus stay
+     native while the library comes from the cloud. With no cloud project set up yet, the desktop app
+     falls back to its local library folder.
+   Loads before app.js. Opened in a browser with ?local=1 it does nothing (plain offline editor). */
 (function () {
   if (window.stageflowNative) return;
-  if (!/^https?:$/.test(location.protocol) || new URLSearchParams(location.search).has('local')) return;
+  const desktop = window.stageflowDesktop || null;
+  const isWeb = !desktop && /^https?:$/.test(location.protocol) && !new URLSearchParams(location.search).has('local');
+  if (!desktop && !isWeb) return;
+  const desktopCfg = desktop && desktop.cloudConfig && desktop.cloudConfig.url && desktop.cloudConfig.key ? desktop.cloudConfig : null;
+  if (desktop && !desktopCfg) {
+    // no cloud project yet: local library (connecting one in Account switches over after a reload)
+    window.stageflowNative = desktop;
+    return;
+  }
 
   const BUCKET = 'stageflow-audio';
   const CFG_KEY = 'sf.cloudCfg';
@@ -24,6 +35,7 @@
     return bundled;
   }
   async function getConfig() {
+    if (desktopCfg) return { ...desktopCfg };
     try { const s = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); if (s && s.url && s.key) return { ...s, source: 'settings' }; } catch { /* ignore */ }
     const b = await loadBundled();
     return b ? { ...b, source: 'app' } : null;
@@ -123,7 +135,8 @@
   let fingerprint = '';
   async function list() {
     const u = await currentUser();
-    const out = { root: 'StageFlow Cloud', web: true, sets: [], signedIn: !!u, team: null };
+    const out = { root: 'StageFlow Cloud', web: true, sets: [], signedIn: !!u, team: null, localSets: [] };
+    if (desktop) { try { out.localSets = (await desktop.library.list()).sets; } catch { /* no local folder */ } }
     if (!u) return out;
     out.team = await teamStatus();
     const client = await sb();
@@ -299,6 +312,60 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Desktop: move the sets still kept on this computer into the cloud, then send the local copies to the
+  // recycle bin / trash (recoverable). Sets that were already synced only add segments that differ.
+  // ---------------------------------------------------------------------------
+  const sig = (o) => JSON.stringify({ d: o.dancers || [], f: o.formations || [], s: o.stage || {} });
+  async function moveLocalToCloud(progress = () => {}) {
+    if (!desktop) return { moved: 0 };
+    await requireUser();
+    const client = await sb();
+    const loc = await desktop.library.list();
+    const cloudSets = chk(await client.from('sets').select('id, name'));
+    const result = { moved: 0, segments: 0, kept: [] };
+    for (const [k, s] of loc.sets.entries()) {
+      progress(`Moving “${s.name}” (${k + 1} of ${loc.sets.length})…`);
+      try {
+        const linked = s.cloud && cloudSets.find((c) => c.id === s.cloud.id);
+        let setId;
+        if (linked) setId = linked.id;
+        else {
+          setId = parsePath((await createSet(s.name)).dir).setId;
+          await saveMeta(setId, { notes: s.notes || '', roster: s.roster || null });
+        }
+        const existing = linked ? chk(await client.from('segments').select('name, data').eq('set_id', setId)) : [];
+        for (const g of s.segments) {
+          const r = await desktop.library.read(g.path);
+          const obj = JSON.parse(r.text);
+          let name = obj.name || g.name;
+          if (linked) {
+            if (existing.some((e) => e.name === name && sig(e.data) === sig(obj))) continue;   // already the same in the cloud
+            if (existing.some((e) => e.name === name)) name = `${name} (from this computer)`;
+          }
+          const id = await insertSegment(setId, r.text, name);
+          await addToOrder(setId, id);
+          result.segments++;
+        }
+        await desktop.library.deleteSet(s.dir);   // recycle bin / trash
+        result.moved++;
+      } catch (e) {
+        result.kept.push(`${s.name}: ${e.message}`);
+      }
+    }
+    // rosters and dance styles: add the ones the account doesn't have yet
+    try {
+      const mine = await desktop.library.loadRosters();
+      if (mine && ((mine.rosters || []).length || (mine.styles || []).length)) {
+        const cloud = await loadRosters();
+        const ids = new Set((cloud.rosters || []).map((r) => r.id)), sids = new Set((cloud.styles || []).map((x) => x.id));
+        await saveRosters({ ...cloud, rosters: [...(cloud.rosters || []), ...(mine.rosters || []).filter((r) => !ids.has(r.id))],
+          styles: [...(cloud.styles || []), ...(mine.styles || []).filter((x) => !sids.has(x.id))] });
+      }
+    } catch (e) { result.kept.push(`Rosters: ${e.message}`); }
+    return result;
+  }
+
+  // ---------------------------------------------------------------------------
   // "Sync" on the web = notice what teammates changed (every few seconds) so the open segment and
   // the dashboard can refresh live
   // ---------------------------------------------------------------------------
@@ -381,6 +448,12 @@
     cloud: {
       getConfig: wrap(async () => { const c = await getConfig(); return c ? { url: c.url, source: c.source, hasKey: !!c.key } : null; }),
       setConfig: wrap(async ({ url, key } = {}) => {
+        if (desktop) {
+          const r = await desktop.cloud.setConfig({ url, key });
+          if (!r.ok) throw new Error(r.error);
+          setTimeout(() => location.reload(), 50);
+          return true;
+        }
         if (!url) { localStorage.removeItem(CFG_KEY); client = null; return true; }
         if (!/^https?:\/\/.+/.test(url) || !key) throw new Error('Enter the project URL (https://….supabase.co) and the publishable (anon) key.');
         localStorage.setItem(CFG_KEY, JSON.stringify({ url: url.trim().replace(/\/+$/, ''), key: key.trim() }));
@@ -447,10 +520,25 @@
     setTimeout(() => window.addEventListener('mousedown', function off(e) { if (!m.contains(e.target)) { m.remove(); window.removeEventListener('mousedown', off, true); } }, true), 0);
   }
 
+  if (desktop) {
+    // desktop: native dialogs, printing, menus and windows; the library and account come from the cloud
+    const d = desktop;
+    window.stageflowNative = {
+      platform: d.platform, web: false, cloudOnly: true,
+      openProject: d.openProject, openAudio: d.openAudio, openVideo: d.openVideo, openPdf: d.openPdf,
+      captureStage: d.captureStage, saveBinary: d.saveBinary, printPdf: d.printPdf, reveal: () => {},
+      saveProject: async (a) => (isCloud(a.filePath) && !a.saveAs ? writeSegment({ file: a.filePath, text: a.text }) : d.saveProject({ ...a, filePath: isCloud(a.filePath) ? null : a.filePath })),
+      library: native.library, cloud: native.cloud, moveLocalToCloud,
+      confirmUnsaved: d.confirmUnsaved, setTitle: d.setTitle, confirmClose: d.confirmClose, popupMenu: d.popupMenu,
+      onMenu: d.onMenu, onOpenFile: d.onOpenFile, onCloseRequested: d.onCloseRequested
+    };
+    document.documentElement.classList.add('cloud-library');
+    return;
+  }
   window.addEventListener('beforeunload', (e) => {
     const A = api();
     if (A && A.state && A.state.dirty) { e.preventDefault(); e.returnValue = ''; }
   });
   window.stageflowNative = native;
-  document.documentElement.classList.add('platform-web');
+  document.documentElement.classList.add('platform-web', 'cloud-library');
 })();

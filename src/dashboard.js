@@ -101,6 +101,24 @@
     const list = $('#setList');
     list.innerHTML = '';
     if (window.StageCloud) StageCloud.renderCloudOnly($('#cloudOnly'));
+    if (lib.web && lib.localSets && lib.localSets.length && native.moveLocalToCloud) {
+      // desktop: sets still kept on this computer from before → offer to move them online
+      const n = lib.localSets.length, segs = lib.localSets.reduce((a, x) => a + x.segments.length, 0);
+      const b = document.createElement('div');
+      b.className = 'move-banner';
+      b.innerHTML = `<div><b>${n} set${n === 1 ? '' : 's'} still on this computer</b><div class="muted small">${esc(lib.localSets.map((x) => x.name).join(', '))} · ${segs} segment${segs === 1 ? '' : 's'}. Move them to StageFlow Cloud so your team has them and nothing is kept here. The local copies go to the recycle bin / trash.</div></div>
+        <button class="filled" id="moveLocal">${api.ICONS.cloud}<span>Move to the cloud</span></button>`;
+      $('#cloudOnly').prepend(b);
+      b.querySelector('#moveLocal').onclick = async (e) => {
+        const btn = e.currentTarget; btn.disabled = true;
+        const say = (t) => { btn.querySelector('span').textContent = t; };
+        try {
+          const r = await native.moveLocalToCloud(say);
+          if (window.StageCloud) StageCloud.toast(`Moved ${r.moved} set${r.moved === 1 ? '' : 's'} (${r.segments} segment${r.segments === 1 ? '' : 's'}) to the cloud.${r.kept.length ? ` Not moved: ${r.kept.join('; ')}` : ''}`, r.kept.length ? 'warn' : '');
+        } catch (err) { if (window.StageCloud) StageCloud.toast(err.message, 'warn'); }
+        refresh();
+      };
+    }
     if (!lib.sets.length) {
       list.innerHTML = `<div class="empty-dash"><h2>No sets yet</h2><p>Create a set for each show or routine, then add its segments in running order.</p>
         <button class="filled" id="emptyNew">${api.ICONS.plus}<span>Create your first set</span></button></div>`;

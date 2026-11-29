@@ -402,6 +402,7 @@ ipcMain.handle('cloud:members', cloudCall((id) => cloud.members(id)));
 ipcMain.handle('cloud:addMember', cloudCall(({ id, email }) => cloud.addMember(id, email)));
 ipcMain.handle('cloud:removeMember', cloudCall(({ id, email }) => cloud.removeMember(id, email)));
 ipcMain.handle('cloud:syncAll', cloudCall((opts) => cloud.syncAll(opts || {})));
+ipcMain.on('cloud:configSync', (e) => { try { e.returnValue = cloud.rendererConfig(); } catch { e.returnValue = null; } });
 ipcMain.handle('cloud:team', cloudCall(() => cloud.teamInfo()));
 ipcMain.handle('cloud:claimAdmin', cloudCall(() => cloud.claimAdmin()));
 ipcMain.handle('cloud:teamAdd', cloudCall((a) => cloud.teamAdd(a || {})));

@@ -625,7 +625,7 @@ body.platform-darwin #btnMenu, body.platform-web #btnMenu { display: none; }
 #editorNote.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* web app */
-.platform-web [data-act="reveal"] { display: none !important; }
+.cloud-library [data-act="reveal"] { display: none !important; }
 .team-card { margin: 12px 0; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.04); }
 .team-card .member-list { margin: 8px 0; }
 .member .role { font-style: normal; font-size: 11px; color: var(--primary); margin-left: 6px; }
@@ -645,3 +645,6 @@ body.platform-darwin #btnMenu, body.platform-web #btnMenu { display: none; }
 #mirrorChip.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 #mirrorChip button { padding: 4px 10px; border-radius: 12px; font-size: 12px; color: var(--text); background: rgba(255,255,255,.08); }
 #mirrorChip button.on { background: var(--primary); color: var(--on-primary, #062e6f); }
+
+.move-banner { display: flex; align-items: center; gap: 16px; padding: 14px 16px; margin: 0 0 16px; border-radius: 14px; background: rgba(168,199,250,.10); border: 1px solid rgba(168,199,250,.25); }
+.move-banner > div { flex: 1; }

@@ -18,7 +18,9 @@ It creates the tables (sets, segments, your team, dancer links, your rosters) an
 ## 3. Make sign-in emails work
 StageFlow signs people in with a **6-digit code** sent by email, so there are no passwords.
 
-1. **Connect an email service.** Supabase's built-in email only delivers to people on *your* Supabase team, and only a few messages per hour. To let co-choreographers sign in, connect a free email service under **Authentication → Emails → SMTP Settings**. [Resend](https://resend.com/blog/how-to-configure-supabase-to-send-emails-from-your-domain) and [Brevo](https://developers.brevo.com/docs/supabase-smtp-integration) both have free plans and guides for Supabase.
+1. **Connect an email service.** With **Resend**, go to **Authentication → Emails → SMTP Settings**, turn on custom SMTP and enter: host `smtp.resend.com`, port `465` (or `587`), username `resend`, password = your Resend API key (`re_…`), sender name `StageFlow`. The sender email must be on a domain you've verified in Resend (**Domains → Add Domain**). With the test sender `onboarding@resend.dev`, Resend only delivers to your own address, so teammates wouldn't get codes. No domain? Use **Brevo** instead: it lets you verify a single sender email address.
+
+   More generally: Supabase's built-in email only delivers to people on *your* Supabase team, and only a few messages per hour. To let co-choreographers sign in, connect a free email service under **Authentication → Emails → SMTP Settings**. [Resend](https://resend.com/blog/how-to-configure-supabase-to-send-emails-from-your-domain) and [Brevo](https://developers.brevo.com/docs/supabase-smtp-integration) both have free plans and guides for Supabase.
    - Then raise the limit under **Authentication → Rate Limits** if many people sign in at once.
    - If it's only you, you can skip this at first.
 2. **Put the code in the email.** Under **Authentication → Emails → Templates**, edit the **Magic Link** template so it shows the code, for example:
@@ -57,6 +59,9 @@ The publishable key is designed to be public. The security rules from step 2 kee
 
 ## 6. Dancer portal
 On a set card, click **Share** → **Get the dancer link**. Copy the link (or let dancers scan the QR code). It opens on any phone with no account, shows every segment of the set, and is view-only. **New link** replaces it (the old one stops working); **Turn off** disables it.
+
+## 7. Sets already on your computers
+Once connected, the desktop app no longer keeps sets on the computer. If you made sets before, the dashboard shows **Move to the cloud**: it uploads them (and your rosters and dance styles) and moves the local copies to the recycle bin / trash.
 
 ## Using it
 - **Web app:** everything is in the cloud; there's nothing to upload. Teammates' changes appear within a few seconds.

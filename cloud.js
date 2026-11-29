@@ -434,7 +434,10 @@ function createCloud({ app, safeStorage, shell, libraryRoot, readSet, writeSet, 
   }
   const rpc = async (fn, args) => { await requireUser(); return chk(await sb().rpc(fn, args)); };
 
-  return { teamInfo, claimAdmin: () => rpc('claim_admin'),
+  /** URL + publishable key for the app window (the key is public by design; row security protects the data). */
+  function rendererConfig() { const c = getConfig(); return c ? { url: c.url, key: c.key, source: c.source } : null; }
+
+  return { rendererConfig, teamInfo, claimAdmin: () => rpc('claim_admin'),
     teamAdd: async ({ email, admin }) => { await rpc('team_add', { member_email: email, make_admin: !!admin }); return teamInfo(); },
     teamRemove: async (email) => { await rpc('team_remove', { member_email: email }); return teamInfo(); },
     portalLink: async ({ id, reset }) => { const c = getConfig(); return { token: await rpc('portal_link', { sid: id, reset: !!reset }), config: c ? { url: c.url, key: c.key } : null }; },

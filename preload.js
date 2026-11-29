@@ -2,7 +2,13 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const inv = (ch) => (arg) => ipcRenderer.invoke(ch, arg);
 
-contextBridge.exposeInMainWorld('stageflowNative', {
+// The desktop bridge. src/webnative.js turns it into window.stageflowNative: with a cloud project set up,
+// sets live only in StageFlow Cloud (nothing kept on this computer); without one, the local library is used.
+let cloudConfig = null;
+try { cloudConfig = ipcRenderer.sendSync('cloud:configSync'); } catch { cloudConfig = null; }
+
+contextBridge.exposeInMainWorld('stageflowDesktop', {
+  cloudConfig,
   platform: process.platform,
   // segments
   openProject: () => ipcRenderer.invoke('project:open'),
