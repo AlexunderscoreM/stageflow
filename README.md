@@ -150,6 +150,7 @@ StageFlow is hosted on this repo's GitHub Pages:
 - Sign-in is a 6-digit code sent by email; there are no passwords. Rosters and dance styles follow your account, and music is stored with the set.
 - It all runs on a free Supabase project you own. **Set-up guide: [docs/cloud-setup.md](docs/cloud-setup.md)** (about 15 minutes, once). Background research: [docs/cloud-sync-research.md](docs/cloud-sync-research.md).
 - **Nothing is kept on your computers.** Once a cloud project is connected, the desktop app works straight from the cloud too, like the web app. Sets made earlier on a computer show a **Move to the cloud** button on the dashboard: it uploads them (and your rosters), then puts the local copies in the recycle bin / trash.
+- **Import:** the dashboard's **Import** button (or dropping files onto the dashboard) uploads a zipped StageFlow library folder, or loose `.stageflow` files, into the cloud. It brings in the sets, segments, music, move clips, rosters and dance styles. A set whose name is already taken comes in as "*name* (imported)".
 - Without a cloud project, the desktop app falls back to a local library folder, and single-segment phone links (Export → Share with dancers) still work.
 
 ## Download / run
