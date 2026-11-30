@@ -1,6 +1,6 @@
 -- StageFlow Cloud — database schema for Supabase
 -- Run once in your Supabase project: Dashboard → SQL Editor → paste this file → Run.
--- Safe to run again (it only creates what is missing).
+-- Safe to run again (it only creates what is missing). "Success. No rows returned" means it worked.
 --
 -- Model: only people on the team list (app_members) can use the cloud. The first person to sign in
 -- becomes the admin and adds the others by email. Everyone on the team can open and edit every set.
@@ -215,6 +215,18 @@ create policy segments_all on public.segments for all to authenticated
 drop policy if exists user_data_own on public.user_data;
 create policy user_data_own on public.user_data for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- ---------------------------------------------------------------------------
+-- Table access for signed-in people. Newer Supabase projects no longer open tables to the app
+-- automatically, so grant it here. The row-level security rules above still decide which rows anyone
+-- may see or change; dancers (not signed in) get nothing except through portal_get().
+-- ---------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.sets, public.set_members, public.segments, public.user_data to authenticated;
+grant select on public.app_members, public.portal_links to authenticated;
+revoke all on public.sets, public.set_members, public.segments, public.user_data, public.app_members, public.portal_links from anon;
+grant execute on function public.my_email(), public.is_app_member(), public.is_app_admin(), public.team_status(),
+  public.can_access_set(uuid), public.is_set_owner(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Music files: private bucket, path = <set id>/<segment id>/<file>

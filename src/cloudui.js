@@ -131,7 +131,7 @@
     const box = $('#teamBox');
     if (!box || !C.team) return;
     let t;
-    try { t = await call('team'); } catch (e) { if (!box.isConnected) return; box.innerHTML = /team_status|function/i.test(e.message) ? '<div class="acct-warn">Your cloud project needs the latest set-up script: run cloud/schema.sql again in Supabase.</div>' : `<div class="acct-warn">${esc(e.message)}</div>`; return; }
+    try { t = await call('team'); } catch (e) { if (!box.isConnected) return; box.innerHTML = /team_status|function|permission denied/i.test(e.message) ? '<div class="acct-warn">Your cloud project needs the latest set-up script: in Supabase open SQL Editor, paste all of cloud/schema.sql from the StageFlow repo and click Run, then reload this page.</div>' : `<div class="acct-warn">${esc(e.message)}</div>`; return; }
     if (!box.isConnected) return;   // the window was redrawn while we waited
     if (!t.hasAdmin) {
       box.innerHTML = `<div class="team-card"><b>Set up your team</b><p class="muted small">Nobody runs this StageFlow yet. Become the admin, then add the few people who may use it. Everyone else is kept out.</p>
@@ -307,7 +307,7 @@
         $('#portalOff').onclick = async () => { if (!confirm('Turn off the dancer link? It stops working until you make a new one.')) return; try { await call('portalStop', id); draw('The dancer link is off.'); } catch (e) { draw(e.message); } };
       };
       if (link) show(link);
-      else $('#portalMake').onclick = async () => { try { show(await call('portalLink', { id })); } catch (e) { draw(/portal_link|function/i.test(e.message) ? 'Your cloud project needs the latest set-up script: run cloud/schema.sql again in Supabase.' : e.message); } };
+      else $('#portalMake').onclick = async () => { try { show(await call('portalLink', { id })); } catch (e) { draw(/portal_link|function|permission denied/i.test(e.message) ? 'Your cloud project needs the latest set-up script: run cloud/schema.sql again in Supabase.' : e.message); } };
       const del = $('#shareDelete');
       if (del) del.onclick = async () => {
         if (!confirm(`Delete “${set.name}” from the cloud for everyone?${WEB ? ' This cannot be undone.' : ' Your files on this computer are kept.'}`)) return;

@@ -30,7 +30,11 @@
     if (!L) return;
     StageRoster.invalidate();
     rosterData = await StageRoster.load();
-    try { lib = await L.list(); } catch (e) { lib = { root: '', sets: [], web: !!native.web, signedIn: true, error: e.message }; if (window.StageCloud) StageCloud.toast && StageCloud.toast(e.message, 'warn'); }
+    try { lib = await L.list(); } catch (e) {
+      const msg = /permission denied/i.test(e.message) ? 'Your cloud project needs the latest set-up script: in Supabase open SQL Editor, paste all of cloud/schema.sql and click Run, then reload.' : e.message;
+      lib = { root: '', sets: [], web: !!(native.web || native.cloudOnly), signedIn: true, error: msg };
+      if (window.StageCloud && StageCloud.toast) StageCloud.toast(msg, 'warn');
+    }
     if (window.StageCloud) await StageCloud.loadCloudSets();
     render();
     renderRosters();
