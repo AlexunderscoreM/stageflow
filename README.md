@@ -135,7 +135,7 @@ For example, **(−2, 1½)** reads "2 markers left of center · 1½ markers from
 | Key | Action |
 | --- | --- |
 | W A S D | Move selected dancers one grid step (Shift = fine) |
-| ← / → | Previous / next formation |
+| ← / → | Previous / next formation. Press again quickly to keep stepping, even while playing (the first ← restarts the formation you are in) |
 | ↑ / ↓ | Volume up / down |
 | Space | Play / pause (records a beat while tapping beats) |
 | R | Rotate mode for the selected dancers |

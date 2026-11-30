@@ -716,13 +716,25 @@ function deleteFormation() {
   setTime(state.time);
 }
 
+let lastNav = null;   // { idx, at } — the formation the last arrow press jumped to
 function gotoFormation(dir) {
   const fs = formations();
   const loc = locate(state.time);
+  const now = performance.now();
   let idx;
-  if (dir > 0) idx = loc.type === 'trans' ? loc.j : Math.min(fs.length - 1, loc.i + 1);
-  else idx = loc.type === 'trans' ? loc.i : Math.max(0, (state.time > fs[loc.i].start + 0.01 ? loc.i : loc.i - 1));
+  if (lastNav && now - lastNav.at < 900 && fs[lastNav.idx]) {
+    // pressed again quickly: keep stepping from where the last press went (playback may have moved on)
+    idx = lastNav.idx + (dir > 0 ? 1 : -1);
+  } else if (dir > 0) idx = loc.type === 'trans' ? loc.j : loc.i + 1;
+  else {
+    // just after a formation's start (playback had only begun it) counts as being at its start → go to the one before
+    const grace = state.playing ? 0.75 : 0.01;
+    idx = loc.type === 'trans' ? loc.i : (state.time > fs[loc.i].start + grace ? loc.i : loc.i - 1);
+  }
+  idx = Math.max(0, Math.min(fs.length - 1, idx));
+  lastNav = { idx, at: now };
   setTime(fs[idx].start);
+  if (state.playing) { state.playFrom = state.time; state.playWall = now; }
   followPlayhead(true);
 }
 
