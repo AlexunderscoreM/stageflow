@@ -112,6 +112,24 @@ function defaultProject() {
   };
 }
 
+function normFormation(f, i) {
+  return {
+    id: String(f.id || uid()),
+    name: String(f.name ?? `Formation ${i + 1}`),
+    start: Number(f.start) || 0,
+    end: Number(f.end) || 0,
+    positions: f.positions || {},
+    paths: f.paths || {},
+    layers: Array.isArray(f.layers) ? f.layers.filter((l) => l && l.id).map((l, k) => ({
+      id: String(l.id), name: String(l.name || `Layer ${k + 1}`),
+      dancerIds: Array.isArray(l.dancerIds) ? l.dancerIds.map(String) : [],
+      color: typeof l.color === 'string' && /^#[0-9a-f]{6}$/i.test(l.color) ? l.color : null,
+      shape: SHAPES.includes(l.shape) ? l.shape : null,
+      clipId: l.clipId ? String(l.clipId) : null, mirror: !!l.mirror, hidden: !!l.hidden
+    })) : [],
+    ...(f.draftId ? { draftId: String(f.draftId) } : {})
+  };
+}
 function normalizeProject(p) {
   const d = defaultProject();
   const out = {
@@ -129,20 +147,14 @@ function normalizeProject(p) {
       height: Number(x.height) > 0.8 && Number(x.height) < 2.5 ? Number(x.height) : null,
       ...(x.memberId ? { memberId: String(x.memberId) } : {})
     })) : [],
-    formations: Array.isArray(p.formations) ? p.formations.map((f, i) => ({
-      id: String(f.id || uid()),
-      name: String(f.name ?? `Formation ${i + 1}`),
-      start: Number(f.start) || 0,
-      end: Number(f.end) || 0,
-      positions: f.positions || {},
-      paths: f.paths || {},
-      layers: Array.isArray(f.layers) ? f.layers.filter((l) => l && l.id).map((l, k) => ({
-        id: String(l.id), name: String(l.name || `Layer ${k + 1}`),
-        dancerIds: Array.isArray(l.dancerIds) ? l.dancerIds.map(String) : [],
-        color: typeof l.color === 'string' && /^#[0-9a-f]{6}$/i.test(l.color) ? l.color : null,
-        shape: SHAPES.includes(l.shape) ? l.shape : null,
-        clipId: l.clipId ? String(l.clipId) : null, mirror: !!l.mirror, hidden: !!l.hidden
-      })) : []
+    formations: Array.isArray(p.formations) ? p.formations.map(normFormation) : [],
+    drafts: Array.isArray(p.drafts) ? p.drafts.filter((x) => x && x.id).map((x, k) => ({
+      id: String(x.id), name: String(x.name || `Draft ${k + 1}`), enabled: !!x.enabled,
+      start: Number(x.start) || 0, end: Number(x.end) || 0,
+      formations: Array.isArray(x.formations) ? x.formations.map(normFormation) : [],
+      hidden: Array.isArray(x.hidden) ? x.hidden.map(normFormation) : [],
+      perm: x.perm && typeof x.perm === 'object' ? Object.fromEntries(Object.entries(x.perm).map(([a, b]) => [String(a), String(b)])) : null,
+      T: Number.isFinite(Number(x.T)) && x.T !== null ? Number(x.T) : null
     })) : [],
     styles: Array.isArray(p.styles) ? p.styles.filter((x) => x && x.id).map((x) => ({ id: String(x.id), name: String(x.name || x.id) })) : [],
     beats: Array.isArray(p.beats) ? p.beats.map(Number).filter(Number.isFinite).sort((a, b) => a - b) : [],
@@ -681,7 +693,7 @@ function addFormation() {
     else if (t <= fs[p].end) start = fs[p].end + DEFAULT_TRANS;
     else start = t;
     start = roundStep(start);
-    const nf = { id: uid(), name: nextFormationName(), start, end: start + DEFAULT_HOLD, positions, paths: {} };
+    const nf = { id: uid(), name: nextFormationName(), start, end: start + DEFAULT_HOLD, positions, paths: {}, ...(p >= 0 && fs[p].draftId ? { draftId: fs[p].draftId } : {}) };
     const next = fs[p + 1];
     if (next) {
       const minGap = p === -1 ? 0.5 : 1;
@@ -1420,7 +1432,7 @@ function renderTimelineBlocks() {
     const moveDur = f.start - moveStart, holdDur = f.end - f.start;
     const moveW = moveDur * pps, holdW = holdDur * pps;
     const b = document.createElement('div');
-    b.className = 'tl-block' + (i === cur ? ' active' : '') + (i === 0 ? ' first' : '');
+    b.className = 'tl-block' + (i === cur ? ' active' : '') + (i === 0 ? ' first' : '') + (f.draftId ? ' draft' : '');
     b.dataset.id = f.id;
     b.style.left = `${moveStart * pps}px`;
     b.style.width = `${Math.max(4, moveW + holdW)}px`;
@@ -1446,7 +1458,8 @@ function renderTimelineBlocks() {
     b.addEventListener('contextmenu', (e) => {
       e.preventDefault(); e.stopPropagation();
       const idx = formations().indexOf(f);
-      showMenu(e.clientX, e.clientY, formationMenuItems(idx, [...state.selected]), `${idx + 1}. ${f.name}`);
+      const D = f.draftId ? draftById(f.draftId) : null;
+      showMenu(e.clientX, e.clientY, timelineMenuItems(idx), `${idx + 1}. ${f.name}${D ? ` · ${D.name}` : ''} · ${fmtT(f.start)} – ${fmtT(f.end)}`);
     });
     b.addEventListener('dblclick', (e) => {
       e.stopPropagation();
@@ -1454,6 +1467,7 @@ function renderTimelineBlocks() {
     });
     tlTrack.appendChild(b);
   });
+  renderDraftsLane();
   renderChoreoTrack();
 }
 
@@ -1984,6 +1998,15 @@ function renderFormationProps() {
   nameL.append(nspan, name);
   el.appendChild(nameL);
 
+  if (f.draftId && draftById(f.draftId)) {
+    const D = draftById(f.draftId);
+    const dn = document.createElement('div'); dn.className = 'draft-note';
+    dn.innerHTML = '<span></span><button class="text-btn" data-a="off">Back to original</button><button class="text-btn" data-a="keep">Keep</button>';
+    dn.querySelector('span').textContent = `Part of “${D.name}” (in use)`;
+    dn.querySelector('[data-a="off"]').onclick = () => toggleDraft(D, false);
+    dn.querySelector('[data-a="keep"]').onclick = () => keepDraft(D);
+    el.appendChild(dn);
+  }
   if (loc.type === 'trans') {
     const st = document.createElement('div');
     st.className = 'moving-note';
@@ -2563,7 +2586,7 @@ function insertFormationAfter(i, positions, name) {
   const fs = formations();
   const prev = fs[i];
   const start = roundStep(prev.end + DEFAULT_TRANS);
-  const nf = { id: uid(), name: name || nextFormationName(), start, end: start + DEFAULT_HOLD, positions: {}, paths: {}, layers: [] };
+  const nf = { id: uid(), name: name || nextFormationName(), start, end: start + DEFAULT_HOLD, positions: {}, paths: {}, layers: [], ...(prev.draftId ? { draftId: prev.draftId } : {}) };
   for (const d of project.dancers) nf.positions[d.id] = { ...(positions[d.id] || prev.positions[d.id] || dancerPos(d.id, prev.end)) };
   const next = fs[i + 1];
   if (next) { const shift = nf.end + 1 - next.start; if (shift > 0) for (let k = i + 1; k < fs.length; k++) { fs[k].start += shift; fs[k].end += shift; } }
@@ -2702,6 +2725,200 @@ function autoRouteAll(onlyIds) {
   flashNote(trades ? `Auto routed every formation: ${trades} spot trades · total travel ${fmtNum(before, 1)} → ${fmtNum(after, 1)} ${project.stage.unit} (−${pct}%). Ctrl+Z undoes it.` : 'Every formation already has the shortest paths.');
 }
 
+// ---------------------------------------------------------------------------
+// Drafts: an alternative version of part of the timeline. A draft has its own formations and covers a
+// stretch of time; switched on (its checkbox), its formations take the place of the originals in that
+// stretch. When the draft ends, dancers carry on along the original timeline: each original spot is
+// taken by the dancer who ends the draft on it (or, if the spots differ, by the closest one), and those
+// trades carry through the rest of the segment. Switching the draft off undoes all of it.
+// While a draft is on, its formations live in project.formations (tagged draftId) and the originals are
+// kept in draft.hidden; while off, its formations wait in draft.formations.
+// ---------------------------------------------------------------------------
+const drafts = () => (project.drafts ||= []);
+const draftById = (id) => drafts().find((d) => d.id === id) || null;
+const cloneF = (f, draftId) => ({ ...JSON.parse(JSON.stringify(f)), id: uid(), ...(draftId ? { draftId } : {}) });
+/** The time a draft covers right now. */
+function draftSpan(D) {
+  const fsx = D.enabled ? formations().filter((f) => f.draftId === D.id) : D.formations;
+  let a = D.start, b = D.end;
+  for (const f of fsx) { a = Math.min(a, f.start); b = Math.max(b, f.end); }
+  return { start: a, end: b };
+}
+/** Relabel tracks from time T on: every dancer a takes over the track of take[a] (spots, paths, layers, move clips). */
+function relabelFrom(T, take, skipDraftId) {
+  const pairs = Object.entries(take).filter(([a, s]) => a !== s);
+  if (!pairs.length) return;
+  const mapId = (id) => { for (const [a, s] of pairs) if (s === id) return a; return id; };
+  const targets = [...formations().filter((f) => f.start >= T - 1e-6 && f.draftId !== skipDraftId)];
+  for (const D of drafts()) if (D.id !== skipDraftId) for (const f of D.enabled ? D.hidden : D.formations) if (f.start >= T - 1e-6) targets.push(f);
+  for (const f of targets) {
+    const pos = {}, paths = {};
+    for (const [a, s] of pairs) { pos[a] = f.positions[s]; paths[a] = f.paths && f.paths[s]; }
+    for (const [a] of pairs) { if (pos[a]) f.positions[a] = pos[a]; if (paths[a]) f.paths[a] = paths[a]; else if (f.paths) delete f.paths[a]; }
+    for (const L of f.layers || []) L.dancerIds = L.dancerIds.map(mapId);
+  }
+  const add = [];
+  for (const c of project.choreo) {
+    if (!c.dancerIds.some((id) => mapId(id) !== id)) continue;
+    const remap = (pl) => { pl.dancerIds = pl.dancerIds.map(mapId); if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m])); };
+    if (c.start >= T - 1e-6) remap(c);
+    else if (c.start + c.duration > T + 1e-6) {
+      const b = { ...c, id: uid(), start: T, offset: (c.offset || 0) + (T - c.start), duration: c.start + c.duration - T, dancerIds: [...c.dancerIds], mirrorFor: { ...(c.mirrorFor || {}) } };
+      c.duration = T - c.start; remap(b); add.push(b);
+    }
+  }
+  project.choreo.push(...add);
+}
+/** Who takes which original track after the draft. The draft's last formation is compared with where the
+    original timeline has everyone at that point (the last formation the draft replaced): a dancer standing
+    on an original spot takes that spot's track; if the spots differ, each spot goes to the closest dancer. */
+function matchAfterDraft(D) {
+  const fs = formations();
+  const mine = fs.filter((f) => f.draftId === D.id);
+  if (!mine.length) return { take: {}, T: null };
+  const last = mine[mine.length - 1];
+  const next = fs.find((f) => f.start >= last.end - 1e-6 && f.draftId !== D.id);
+  if (!next) return { take: {}, T: null };                       // the draft runs to the end: nothing to hand back
+  const hid = (D.hidden || []).slice().sort((a, b) => a.start - b.start);
+  const ref = hid.length ? hid[hid.length - 1] : next;           // the original spots at the point the draft ends
+  const ids = project.dancers.map((d) => d.id).filter((id) => last.positions[id] && ref.positions[id]);
+  const cost = ids.map((a) => ids.map((s) => Math.hypot(ref.positions[s].x - last.positions[a].x, ref.positions[s].y - last.positions[a].y) - (a === s ? 1e-6 : 0)));
+  const col = ids.length ? assignMin(cost) : [];
+  const take = {};
+  ids.forEach((a, r) => { if (ids[col[r]] !== a) take[a] = ids[col[r]]; });
+  return { take, T: last.end };
+}
+function enableDraftRaw(D) {
+  const sp = draftSpan(D);
+  // originals in the draft's stretch step aside
+  D.hidden = formations().filter((f) => !f.draftId && f.start >= sp.start - 1e-6 && f.start < sp.end - 1e-6);
+  project.formations = formations().filter((f) => !D.hidden.includes(f)).concat(D.formations.map((f) => ({ ...f, draftId: D.id })));
+  D.formations = [];
+  sortFormations();
+  D.enabled = true;
+  const m = matchAfterDraft(D);
+  D.perm = m.take; D.T = m.T;
+  if (m.T != null) relabelFrom(m.T, m.take, D.id);
+}
+function disableDraftRaw(D) {
+  if (D.perm && D.T != null) {
+    const inv = {}; for (const [a, s] of Object.entries(D.perm)) inv[s] = a;
+    relabelFrom(D.T, inv, D.id);
+  }
+  D.formations = formations().filter((f) => f.draftId === D.id);
+  project.formations = formations().filter((f) => f.draftId !== D.id).concat(D.hidden || []);
+  D.hidden = []; D.perm = null; D.T = null;
+  const sp = draftSpan(D); D.start = sp.start; D.end = sp.end;
+  sortFormations();
+  D.enabled = false;
+}
+/** Switch a draft on or off. Later drafts that are on are lifted off and put back so every hand-off stays right. */
+function setDraftEnabled(D, on) {
+  if (!!D.enabled === !!on) return;
+  const later = drafts().filter((x) => x !== D && x.enabled && draftSpan(x).start >= draftSpan(D).start).sort((a, b) => draftSpan(b).start - draftSpan(a).start);
+  for (const x of later) disableDraftRaw(x);
+  if (on) {
+    const sp = draftSpan(D);
+    for (const x of drafts()) if (x !== D && x.enabled) { const o = draftSpan(x); if (o.start < sp.end - 1e-6 && sp.start < o.end - 1e-6) disableDraftRaw(x); }   // only one draft per stretch
+    enableDraftRaw(D);
+  } else disableDraftRaw(D);
+  for (const x of later.reverse()) {
+    const o = draftSpan(x), sp = draftSpan(D);
+    if (!(on && o.start < sp.end - 1e-6 && sp.start < o.end - 1e-6)) enableDraftRaw(x);
+  }
+}
+function toggleDraft(D, on = !D.enabled) {
+  mutate(() => setDraftEnabled(D, on));
+  setTime(state.time);
+  flashNote(on ? `Using draft “${D.name}”${D.perm && Object.keys(D.perm).length ? ` — afterwards ${Object.keys(D.perm).length} dancers take over the tracks closest to where the draft leaves them` : ''}` : `Draft “${D.name}” off — back to the original`);
+}
+/** New draft from formations i..j (or, with no formations, a fresh one starting at time t). Starts switched on. */
+function createDraft({ i = null, j = null, t = null } = {}) {
+  const fs = formations();
+  const n = drafts().length + 1;
+  let D;
+  mutate(() => {
+    D = { id: uid(), name: `Draft ${n}`, enabled: false, start: 0, end: 0, formations: [], hidden: [], perm: null, T: null };
+    if (i != null) {
+      const src = fs.slice(i, (j ?? i) + 1).filter((f) => !f.draftId);
+      D.start = src[0].start; D.end = src[src.length - 1].end;
+      D.formations = src.map((f) => ({ ...cloneF(f, D.id), name: f.name }));
+    } else {
+      const start = roundStep(Math.max(0, t));
+      const positions = {}; for (const d of project.dancers) positions[d.id] = dancerPos(d.id, start);
+      D.start = start; D.end = start + DEFAULT_HOLD;
+      D.formations = [{ id: uid(), name: `${D.name} · 1`, start, end: start + DEFAULT_HOLD, positions, paths: {}, layers: [], draftId: D.id }];
+    }
+    drafts().push(D);
+    setDraftEnabled(D, true);
+    state.time = D.formations.length ? D.formations[0].start : D.start;
+    const first = formations().find((f) => f.draftId === D.id);
+    if (first) state.time = first.start;
+  });
+  setTime(state.time); followPlayhead(true);
+  flashNote(`Made “${D.name}” (green). Change it freely — untick it in the Drafts row to go back to the original, or right-click → Keep draft.`);
+}
+/** Make a draft the real timeline (the originals it replaced are dropped). */
+function keepDraft(D) {
+  mutate(() => {
+    setDraftEnabled(D, true);
+    for (const f of formations()) if (f.draftId === D.id) delete f.draftId;
+    project.drafts = drafts().filter((x) => x !== D);
+  });
+  setTime(state.time);
+  flashNote(`Kept “${D.name}” — it’s now the timeline`);
+}
+function deleteDraft(D) {
+  if (!confirm(`Delete “${D.name}”? The original formations come back.`)) return;
+  mutate(() => { setDraftEnabled(D, false); project.drafts = drafts().filter((x) => x !== D); });
+  setTime(state.time);
+}
+async function renameDraft(D) {
+  const n = await askText('Rename draft', D.name, { ok: 'Rename' });
+  if (n && n.trim()) mutate(() => { D.name = n.trim(); });
+}
+function renderDraftsLane() {
+  const el = $('#tlDrafts');
+  if (!el) return;
+  const list = drafts();
+  document.body.classList.toggle('has-drafts', list.length > 0);
+  el.innerHTML = '';
+  const pps = state.pps;
+  for (const D of list) {
+    const sp = draftSpan(D);
+    const fsx = D.enabled ? formations().filter((f) => f.draftId === D.id) : D.formations;
+    // line the bar up with the green blocks, including the move into the draft's first formation
+    let from = sp.start;
+    if (D.enabled) { const all = formations(), k = all.findIndex((f) => f.draftId === D.id); if (k > 0) from = Math.min(from, all[k - 1].end); }
+    const b = document.createElement('div');
+    b.className = 'tl-draft' + (D.enabled ? ' on' : '');
+    b.style.left = `${from * pps}px`;
+    b.style.width = `${Math.max(90, (sp.end - from) * pps)}px`;
+    b.title = `${D.name} · ${fsx.length} formation${fsx.length === 1 ? '' : 's'} · ${fmtTime(sp.start)} – ${fmtTime(sp.end)}\n${D.enabled ? 'In use: its formations replace the originals here (green blocks).' : 'Not in use: the original formations play.'}\nTick to use it · click to go to it · double-click to rename · right-click for more`;
+    b.innerHTML = `<label class="tl-draft-check"><input type="checkbox" ${D.enabled ? 'checked' : ''}></label><span class="nm"></span><span class="ct"></span>`;
+    b.querySelector('.nm').textContent = D.name;
+    b.querySelector('.ct').textContent = `${fsx.length} formation${fsx.length === 1 ? '' : 's'}`;
+    const cb = b.querySelector('input');
+    cb.addEventListener('mousedown', (e) => e.stopPropagation());
+    cb.addEventListener('change', () => toggleDraft(D, cb.checked));
+    b.addEventListener('mousedown', (e) => { if (e.button !== 0 || e.target === cb) return; e.stopPropagation(); setTime(sp.start + 0.01); });
+    b.addEventListener('dblclick', (e) => { e.stopPropagation(); renameDraft(D); });
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); showMenu(e.clientX, e.clientY, draftMenuItems(D), `${D.name} · ${D.enabled ? 'in use' : 'not in use'}`); });
+    el.appendChild(b);
+  }
+}
+function draftMenuItems(D) {
+  return [
+    { label: D.enabled ? 'Stop using this draft (back to the original)' : 'Use this draft', action: () => toggleDraft(D) },
+    { label: 'Go to the draft', action: () => { setTime(draftSpan(D).start + 0.01); followPlayhead(true); } },
+    D.enabled ? { label: 'Re-match dancers after the draft', action: () => { mutate(() => { setDraftEnabled(D, false); setDraftEnabled(D, true); }); setTime(state.time); flashNote('Dancers re-matched to the closest original spots after the draft'); } } : null,
+    { sep: true },
+    { label: 'Keep this draft (replace the original)', action: () => keepDraft(D) },
+    { label: 'Rename draft…', action: () => renameDraft(D) },
+    { label: 'Delete draft', danger: true, action: () => deleteDraft(D) }
+  ];
+}
+
 /** Swap two dancers' spots and paths in formation i and every formation after it. */
 function swapRest(i, ids) {
   if (ids.length !== 2) return;
@@ -2732,6 +2949,7 @@ function showMenu(x, y, items, title) {
   for (const it of items) {
     if (!it) continue;
     if (it.sep) { const hr = document.createElement('div'); hr.className = 'ctx-sep'; m.appendChild(hr); continue; }
+    if (it.section) { const h = document.createElement('div'); h.className = 'ctx-sec'; h.textContent = it.section; m.appendChild(h); continue; }
     const b = document.createElement('button');
     b.innerHTML = '<span></span><kbd></kbd>';
     b.querySelector('span').textContent = it.label;
@@ -2780,6 +2998,67 @@ function formationMenuItems(i, ids) {
     { label: 'Delete formation', danger: true, disabled: fs.length <= 1, action: () => { mutate(() => { project.formations = formations().filter((x) => x !== f); }); setTime(state.time); } }
   ];
 }
+
+/** Right-click menu for a formation block in the timeline: about the whole formation, grouped. */
+function timelineMenuItems(i) {
+  const fs = formations(), f = fs[i], prev = fs[i - 1], next = fs[i + 1];
+  const c = readClip();
+  const D = f.draftId ? draftById(f.draftId) : null;
+  const go = () => { setTime(f.start + 0.01); followPlayhead(true); };
+  const lastMain = (() => { let j = i; while (j + 1 < fs.length && !fs[j + 1].draftId) j++; return j; })();
+  return [
+    { section: 'Formation' },
+    { label: 'Go to this formation', action: go },
+    { label: 'Rename…', action: () => askText('Rename formation', f.name).then((n) => { if (n) mutate(() => { f.name = n; }); }) },
+    { label: 'Duplicate', key: 'Ctrl+D', action: () => { mutate(() => { insertFormationAfter(i, f.positions, `${f.name} (copy)`); }); setTime(state.time); followPlayhead(true); } },
+    { label: 'New formation after this', action: () => { mutate(() => { insertFormationAfter(i, f.positions); }); setTime(state.time); followPlayhead(true); } },
+    { section: 'Copy & paste' },
+    { label: 'Copy formation', key: 'Ctrl+C', action: () => copySpots(f, project.dancers.map((d) => d.id), true) },
+    { label: c ? `Paste “${c.kind === 'formation' ? c.name : `${c.items.length} dancers`}” onto this` : 'Paste onto this', key: 'Ctrl+V', disabled: !c, action: () => pasteSpotsInto(f) },
+    { label: 'Paste as a new formation after', key: 'Ctrl+Shift+V', disabled: !c, action: () => pasteAsNewFormation(i) },
+    { section: 'Spots' },
+    { label: prev ? `Reset to the previous formation (“${prev.name}”)` : 'Reset to the previous formation', disabled: !prev, action: () => resetSpots(f, prev, []) },
+    { label: next ? `Reset to the next formation (“${next.name}”)` : 'Reset to the next formation', disabled: !next, action: () => resetSpots(f, next, []) },
+    { label: 'Auto route into this formation', disabled: !prev, action: () => autoRoute(i, []) },
+    { label: 'Mirror left ↔ right', action: () => flipSpots(f, [], 'x') },
+    { section: D ? `Draft · ${D.name}` : 'Draft' },
+    ...(D ? [
+      { label: 'Stop using this draft (back to the original)', action: () => toggleDraft(D, false) },
+      { label: 'Keep this draft (replace the original)', action: () => keepDraft(D) },
+      { label: 'Rename draft…', action: () => renameDraft(D) },
+      { label: 'Delete draft', danger: true, action: () => deleteDraft(D) }
+    ] : [
+      { label: 'Make a draft of this formation', action: () => createDraft({ i }) },
+      lastMain > i ? { label: `Make a draft from here to ${fs[lastMain].name} (${lastMain - i + 1} formations)`, action: () => createDraft({ i, j: lastMain }) } : null
+    ]),
+    { sep: true },
+    { label: 'Delete formation', danger: true, disabled: fs.length <= 1, action: () => { mutate(() => { project.formations = formations().filter((x) => x !== f); }); setTime(state.time); } }
+  ];
+}
+/** Right-click on empty timeline space (after the formations, or the ruler / music rows). */
+function emptyTimelineMenuItems(t) {
+  const c = readClip();
+  const fs = formations();
+  const loc = locate(t);
+  const inside = t <= fs[fs.length - 1].end + 1e-6;
+  const i = loc.type === 'trans' ? loc.j : loc.i;
+  return [
+    { label: `Move the playhead here (${fmtT(t)})`, action: () => setTime(t) },
+    { label: 'New formation here', key: 'N', action: () => { setTime(t); addFormation(); } },
+    { label: 'Paste as a new formation here', disabled: !c, action: () => { setTime(t); pasteAsNewFormation(inside ? i : fs.length - 1); } },
+    { section: 'Draft' },
+    inside && !fs[i].draftId
+      ? { label: `Make a draft of “${fs[i].name}”`, action: () => createDraft({ i }) }
+      : { label: 'Make a draft starting here', action: () => createDraft({ t }) },
+    ...drafts().map((D) => ({ label: `${D.enabled ? '✓ Using' : 'Use'} “${D.name}”`, action: () => toggleDraft(D) }))
+  ];
+}
+tlContent.addEventListener('contextmenu', (e) => {
+  if (e.target.closest('.tl-block, .tl-draft, .tl-clip')) return;
+  e.preventDefault();
+  const t = Math.max(0, timeFromEvent(e));
+  showMenu(e.clientX, e.clientY, emptyTimelineMenuItems(t), fmtT(t));
+});
 
 stageWrap.addEventListener('contextmenu', (e) => {
   e.preventDefault();
