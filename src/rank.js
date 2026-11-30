@@ -1,14 +1,15 @@
 'use strict';
 /* StageFlow — view rankings. Two areas of the stage count as "seen":
      ⊥  Judges' view: a band across the front of the stage plus a stem up the middle (upside-down T)
-     ▲  Audience view: a triangle, wide along the front and narrowing to the back centre
+     ▼  Audience view: a triangle pointing at the audience: its point is in front of the stage (1 marker
+        out by default) and it widens to the back
    Every dancer is scored over the whole segment by how much of the time they spend inside each area
    (moves included, off stage counts as unseen), then ranked against the others. */
 (function () {
   const api = window.__stageflow;
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const DEFAULT = { t: { barDepth: 0.25, barWidth: 0.75, stemWidth: 0.25 }, tri: { baseWidth: 1, apexDepth: 1 } };
+  const DEFAULT = { t: { barDepth: 0.25, barWidth: 0.75, stemWidth: 0.25 }, tri: { baseWidth: 1, apexOut: 1 } };   // apexOut: markers in front of the front edge
   const STEP = 0.1;   // seconds between samples
   const UI = { open: false, tab: localStorage.getItem('sf.rankTab') || 't', show: localStorage.getItem('sf.rankShow') !== '0', shape: false, sel: null };
 
@@ -22,11 +23,12 @@
     const front = D / 2, back = -D / 2;
     const bar = { x0: -W * sh.t.barWidth / 2, x1: W * sh.t.barWidth / 2, y0: front - D * sh.t.barDepth, y1: front };
     const stem = { x0: -W * sh.t.stemWidth / 2, x1: W * sh.t.stemWidth / 2, y0: back, y1: front };
-    const apexY = front - D * sh.tri.apexDepth, half = W * sh.tri.baseWidth / 2;
+    const marker = D / (S.rows || 1);
+    const apexY = front + marker * sh.tri.apexOut, half = W * sh.tri.baseWidth / 2;   // point off the front of the stage, base along the back
     return {
       t: { bar, stem, inside: (p) => (p.x >= bar.x0 && p.x <= bar.x1 && p.y >= bar.y0 && p.y <= bar.y1) || (p.x >= stem.x0 && p.x <= stem.x1 && p.y >= stem.y0 && p.y <= stem.y1) },
-      tri: { pts: [{ x: -half, y: front }, { x: half, y: front }, { x: 0, y: apexY }],
-        inside: (p) => { if (p.y > front || p.y < apexY) return false; const k = front - apexY > 1e-9 ? (p.y - apexY) / (front - apexY) : 1; return Math.abs(p.x) <= half * k + 1e-9; } }
+      tri: { pts: [{ x: -half, y: back }, { x: half, y: back }, { x: 0, y: apexY }],
+        inside: (p) => { if (p.y < back || p.y > apexY) return false; const k = apexY - back > 1e-9 ? (apexY - p.y) / (apexY - back) : 1; return Math.abs(p.x) <= half * k + 1e-9; } }
     };
   }
 
@@ -67,7 +69,7 @@
   // ---------------------------------------------------------------------------
   // Panel
   // ---------------------------------------------------------------------------
-  const TABS = { t: ['⊥', 'Judges'], tri: ['▲', 'Audience'], both: ['⊥▲', 'Both'] };
+  const TABS = { t: ['⊥', 'Judges'], tri: ['▼', 'Audience'], both: ['⊥▼', 'Both'] };
   function render() {
     const el = $('#rankPanel');
     if (!el || !UI.open) return;
@@ -78,7 +80,7 @@
     el.innerHTML = `
       <div class="rank-head" title="Drag to move"><b>View ranking</b><span class="muted small">${esc(api.project.name || '')} · ${fmtS(dur)}</span><button class="icon-btn sm" data-a="close" title="Close">✕</button></div>
       <div class="rank-tabs">${Object.entries(TABS).map(([k, [ic, nm]]) => `<button data-tab="${k}" class="${k === key ? 'on' : ''}"><span class="ic">${ic}</span>${nm}</button>`).join('')}</div>
-      <div class="rank-sub muted small">${key === 'both' ? 'Average of the judges’ ⊥ and the audience ▲ areas.' : key === 't' ? 'Time in the upside-down T: the front band plus the centre stem.' : 'Time in the triangle: wide at the front, narrowing to the back centre.'} Average ${pct(avg)} of the segment.</div>
+      <div class="rank-sub muted small">${key === 'both' ? 'Average of the judges’ ⊥ and the audience ▼ areas.' : key === 't' ? 'Time in the upside-down T: the front band plus the centre stem.' : 'Time in the triangle pointing at the audience: its point is 1 marker in front of the stage (adjustable) and it widens to the back.'} Average ${pct(avg)} of the segment.</div>
       <div class="rank-list">${list.map((x) => {
         const cls = x.vsAvg >= 15 ? 'up' : x.vsAvg <= -15 ? 'down' : '';
         return `<button class="rank-row ${UI.sel === x.d.id ? 'sel' : ''}" data-id="${x.d.id}">
@@ -94,8 +96,8 @@
       ${UI.shape ? `<div class="rank-shape">
         <div class="sh-title">⊥ Judges</div>
         ${slider('t.barDepth', 'Front band depth', sh.t.barDepth, 0.05, 0.6)}${slider('t.barWidth', 'Front band width', sh.t.barWidth, 0.2, 1)}${slider('t.stemWidth', 'Centre stem width', sh.t.stemWidth, 0.05, 0.6)}
-        <div class="sh-title">▲ Audience</div>
-        ${slider('tri.baseWidth', 'Width at the front', sh.tri.baseWidth, 0.2, 1)}${slider('tri.apexDepth', 'Reaches back', sh.tri.apexDepth, 0.2, 1)}
+        <div class="sh-title">▼ Audience</div>
+        ${slider('tri.baseWidth', 'Width at the back', sh.tri.baseWidth, 0.2, 1)}${slider('tri.apexOut', 'Point in front of the stage', sh.tri.apexOut, 0, 3, 0.25, markerTxt)}
         <button class="text-btn" data-a="reset">Reset shapes</button></div>` : ''}`;
     el.querySelector('[data-a="close"]').onclick = () => toggle(false);
     el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { UI.tab = b.dataset.tab; localStorage.setItem('sf.rankTab', UI.tab); render(); api.renderAll(); }; });
@@ -114,8 +116,10 @@
     if (rs) rs.onclick = () => api.mutate(() => { if (api.project.settings) delete api.project.settings.views; });
     dragHead(el);
   }
-  function slider(k, label, v, min, max) {
-    return `<label class="sh-row"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="0.05" value="${v}"><em>${Math.round(v * 100)}%</em></label>`;
+  const pctTxt = (v) => `${Math.round(v * 100)}%`;
+  const markerTxt = (v) => `${api.fmtNum(v, 2)} mk`;
+  function slider(k, label, v, min, max, step = 0.05, fmt = pctTxt) {
+    return `<label class="sh-row"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"><em>${fmt(v)}</em></label>`;
   }
   let shapeBefore;   // shapes before a slider drag, so one undo puts them back
   function setShape(k, v, live) {
@@ -123,7 +127,7 @@
     const st = api.project.settings;
     const apply = () => { st.views = st.views || {}; st.views[g] = { ...(st.views[g] || {}), [f]: v }; };
     if (shapeBefore === undefined) shapeBefore = JSON.stringify(st.views || null);
-    if (live) { apply(); api.drawStage(); const em = $(`#rankPanel input[data-k="${k}"] + em`); if (em) em.textContent = `${Math.round(v * 100)}%`; return; }
+    if (live) { apply(); api.drawStage(); const em = $(`#rankPanel input[data-k="${k}"] + em`); if (em) em.textContent = k === 'tri.apexOut' ? markerTxt(v) : pctTxt(v); return; }
     const prev = JSON.parse(shapeBefore); shapeBefore = undefined;
     if (prev) st.views = prev; else delete st.views;
     api.mutate(apply);
