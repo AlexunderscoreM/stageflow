@@ -3,19 +3,23 @@
      ⊥  Judges' view: a band across the front of the stage plus a stem up the middle (upside-down T)
      ▼  Audience view: a triangle pointing at the audience: its point is in front of the stage (1 marker
         out by default) and it widens to the back
-   Every dancer is scored over the whole segment by how much of the time they spend inside each area
-   (moves included, off stage counts as unseen), then ranked against the others. */
+   Every dancer is scored moment by moment over the whole segment (moves included) and the scores are
+   averaged: inside an area a dancer starts at full marks, which drop the farther they are from the
+   front-centre point of the stage and drop a lot more while someone stands between them and the viewer
+   (the judges look straight on from the front; the audience looks from the triangle's point). Outside the
+   area, or off stage, counts as not seen. Dancers are then ranked against each other. */
 (function () {
   const api = window.__stageflow;
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const DEFAULT = { t: { barDepth: 0.25, barWidth: 0.75, stemWidth: 0.25 }, tri: { baseWidth: 1, apexOut: 1 } };   // apexOut: markers in front of the front edge
+  const DEFAULT = { t: { barDepth: 0.25, barWidth: 0.75, stemWidth: 0.25 }, tri: { baseWidth: 1, apexOut: 1 },   // apexOut: markers in front of the front edge
+    w: { dist: 0.5, behind: 0.6 } };   // dist: score lost at the farthest point from front centre; behind: lost when fully hidden behind someone
   const STEP = 0.1;   // seconds between samples
   const UI = { open: false, tab: localStorage.getItem('sf.rankTab') || 't', show: localStorage.getItem('sf.rankShow') !== '0', shape: false, sel: null };
 
   function shapes() {
     const v = (api.project.settings && api.project.settings.views) || {};
-    return { t: { ...DEFAULT.t, ...(v.t || {}) }, tri: { ...DEFAULT.tri, ...(v.tri || {}) } };
+    return { t: { ...DEFAULT.t, ...(v.t || {}) }, tri: { ...DEFAULT.tri, ...(v.tri || {}) }, w: { ...DEFAULT.w, ...(v.w || {}) } };
   }
   /** Areas in stage units (x: −W/2 … W/2 left→right as the audience sees it, y: +D/2 = front edge). */
   function areas() {
@@ -27,32 +31,70 @@
     const apexY = front + marker * sh.tri.apexOut, half = W * sh.tri.baseWidth / 2;   // point off the front of the stage, base along the back
     return {
       t: { bar, stem, inside: (p) => (p.x >= bar.x0 && p.x <= bar.x1 && p.y >= bar.y0 && p.y <= bar.y1) || (p.x >= stem.x0 && p.x <= stem.x1 && p.y >= stem.y0 && p.y <= stem.y1) },
+      front: { x: 0, y: front }, maxDist: Math.hypot(W / 2, D), apex: { x: 0, y: apexY },
       tri: { pts: [{ x: -half, y: back }, { x: half, y: back }, { x: 0, y: apexY }],
         inside: (p) => { if (p.y < back || p.y > apexY) return false; const k = apexY - back > 1e-9 ? (apexY - p.y) / (apexY - back) : 1; return Math.abs(p.x) <= half * k + 1e-9; } }
     };
   }
 
   /** Seconds each dancer spends in each area, and per-formation shares for details. */
+  /** How much of dancer i is hidden by others (0 = clear, 1 = fully behind someone), and the main blocker.
+      view 't': judges look straight on from the front; view 'tri': audience looks from point `eye`. */
+  function hiddenBy(i, all, view, eye, body) {
+    const p = all[i].p;
+    let clear = 1, worst = 0, who = null;
+    for (let j = 0; j < all.length; j++) {
+      if (j === i) continue;
+      const q = all[j].p;
+      let off, closer;
+      if (view === 't') { off = Math.abs(q.x - p.x); closer = q.y > p.y + body * 0.25; }
+      else {
+        const vx = p.x - eye.x, vy = p.y - eye.y, L = Math.hypot(vx, vy) || 1;
+        const along = ((q.x - eye.x) * vx + (q.y - eye.y) * vy) / L;         // distance of q along the sight line
+        off = Math.abs((q.x - eye.x) * vy - (q.y - eye.y) * vx) / L;          // how far q is from the sight line
+        closer = along > 0 && along < L - body * 0.25;
+      }
+      if (!closer || off >= body) continue;
+      const cover = 1 - off / body;          // 1 = dead centre in front, 0 = just clear
+      clear *= 1 - cover;
+      if (cover > worst) { worst = cover; who = all[j].id; }
+    }
+    return { amount: 1 - clear, who };
+  }
+
+  /** Visibility per dancer over the segment, per view, plus per-formation shares and who blocks them. */
   function score() {
     const fs = api.formations();
-    const A = areas(), dur = Math.max(0.1, fs.length ? fs[fs.length - 1].end : api.timelineDuration());   // from the start to the end of the last formation
+    const S = api.project.stage;
+    const A = areas(), sh = shapes(), dur = Math.max(0.1, fs.length ? fs[fs.length - 1].end : api.timelineDuration());   // from the start to the end of the last formation
+    const body = S.unit === 'm' ? 0.6 : 2;   // a dancer's width for hiding someone behind them
     const ids = api.project.dancers.map((d) => d.id);
-    const res = new Map(ids.map((id) => [id, { t: 0, tri: 0, both: 0, perF: fs.map(() => ({ t: 0, tri: 0, n: 0 })) }]));
+    const blank = () => ({ t: 0, tri: 0 });
+    const res = new Map(ids.map((id) => [id, { t: 0, tri: 0, both: 0, inT: 0, inTri: 0, behindT: 0, behindTri: 0, blockers: {}, perF: fs.map(() => ({ ...blank(), n: 0 })) }]));
     let fi = 0;
     for (let time = 0; time < dur; time += STEP) {
       const dt = Math.min(STEP, dur - time), at = time + dt / 2;
       while (fi < fs.length - 1 && at >= fs[fi].end) fi++;   // formation whose block this moment belongs to (its move-in or hold)
       const blk = fi;
+      const on = [];
       for (const id of ids) {
-        const r = res.get(id);
-        if (api.isOffStage && api.isOffStage(id, at)) { r.perF[blk].n += dt; continue; }
-        const p = api.dancerPos(id, at);
-        const inT = A.t.inside(p), inTri = A.tri.inside(p);
-        if (inT) r.t += dt;
-        if (inTri) r.tri += dt;
-        r.both += dt * ((inT ? 1 : 0) + (inTri ? 1 : 0)) / 2;
-        r.perF[blk].n += dt; if (inT) r.perF[blk].t += dt; if (inTri) r.perF[blk].tri += dt;
+        res.get(id).perF[blk].n += dt;
+        if (!(api.isOffStage && api.isOffStage(id, at))) on.push({ id, p: api.dancerPos(id, at) });
       }
+      on.forEach((x, i) => {
+        const r = res.get(x.id);
+        const near = 1 - sh.w.dist * Math.min(1, Math.hypot(x.p.x - A.front.x, x.p.y - A.front.y) / A.maxDist);   // 1 at front centre
+        const v = {};
+        for (const [key, inside, eye] of [['t', A.t.inside(x.p), null], ['tri', A.tri.inside(x.p), A.apex]]) {
+          if (!inside) { v[key] = 0; continue; }
+          const h = hiddenBy(i, on, key, eye, body);
+          v[key] = near * (1 - sh.w.behind * h.amount);
+          r[key === 't' ? 'inT' : 'inTri'] += dt;
+          if (h.amount > 0.3) { r[key === 't' ? 'behindT' : 'behindTri'] += dt; r.blockers[h.who] = (r.blockers[h.who] || 0) + dt; }
+        }
+        r.t += dt * v.t; r.tri += dt * v.tri; r.both += dt * (v.t + v.tri) / 2;
+        r.perF[blk].t += dt * v.t; r.perF[blk].tri += dt * v.tri;
+      });
     }
     return { dur, res, fs };
   }
@@ -80,25 +122,27 @@
     el.innerHTML = `
       <div class="rank-head" title="Drag to move"><b>View ranking</b><span class="muted small">${esc(api.project.name || '')} · ${fmtS(dur)}</span><button class="icon-btn sm" data-a="close" title="Close">✕</button></div>
       <div class="rank-tabs">${Object.entries(TABS).map(([k, [ic, nm]]) => `<button data-tab="${k}" class="${k === key ? 'on' : ''}"><span class="ic">${ic}</span>${nm}</button>`).join('')}</div>
-      <div class="rank-sub muted small">${key === 'both' ? 'Average of the judges’ ⊥ and the audience ▼ areas.' : key === 't' ? 'Time in the upside-down T: the front band plus the centre stem.' : 'Time in the triangle pointing at the audience: its point is 1 marker in front of the stage (adjustable) and it widens to the back.'} Average ${pct(avg)} of the segment.</div>
+      <div class="rank-sub muted small">${key === 'both' ? 'Average of the judges’ ⊥ and the audience ▼ scores.' : key === 't' ? 'Inside the upside-down T (front band + centre stem), seen straight on from the judges’ table.' : 'Inside the triangle pointing at the audience, seen from its point (1 marker in front of the stage).'} 100 = in the area, at front centre, nobody in front, the whole time; the score drops the farther back or to the side you are, and more while you are behind someone. Average ${Math.round((avg / dur) * 100)}.</div>
       <div class="rank-list">${list.map((x) => {
         const cls = x.vsAvg >= 15 ? 'up' : x.vsAvg <= -15 ? 'down' : '';
         return `<button class="rank-row ${UI.sel === x.d.id ? 'sel' : ''}" data-id="${x.d.id}">
           <span class="rk">${x.rank}</span><i style="background:${esc(x.d.color)}"></i><span class="nm">${esc(x.d.name)}</span>
           <span class="bar"><span style="width:${Math.round(x.ofTop * 100)}%;background:${esc(x.d.color)}"></span></span>
-          <span class="val">${pct(x.sec)}</span><span class="cmp ${cls}">${x.vsAvg >= 0 ? '+' : ''}${Math.round(x.vsAvg)}%</span></button>
+          <span class="val">${Math.round((x.sec / dur) * 100)}</span><span class="cmp ${cls}">${x.vsAvg >= 0 ? '+' : ''}${Math.round(x.vsAvg)}%</span></button>
           ${UI.sel === x.d.id ? `<div class="rank-detail">${detail(x, sc, key)}</div>` : ''}`;
       }).join('') || '<div class="muted small">No dancers yet.</div>'}</div>
       <div class="rank-foot">
         <label class="switch small"><input type="checkbox" data-a="show" ${UI.show ? 'checked' : ''}><i></i><span>Show areas on stage</span></label>
-        <button class="text-btn" data-a="shape">${UI.shape ? 'Hide shape settings' : 'Adjust shapes…'}</button>
+        <button class="text-btn" data-a="shape">${UI.shape ? 'Hide settings' : 'Adjust shapes & scoring…'}</button>
       </div>
       ${UI.shape ? `<div class="rank-shape">
         <div class="sh-title">⊥ Judges</div>
         ${slider('t.barDepth', 'Front band depth', sh.t.barDepth, 0.05, 0.6)}${slider('t.barWidth', 'Front band width', sh.t.barWidth, 0.2, 1)}${slider('t.stemWidth', 'Centre stem width', sh.t.stemWidth, 0.05, 0.6)}
         <div class="sh-title">▼ Audience</div>
         ${slider('tri.baseWidth', 'Width at the back', sh.tri.baseWidth, 0.2, 1)}${slider('tri.apexOut', 'Point in front of the stage', sh.tri.apexOut, 0, 3, 0.25, markerTxt)}
-        <button class="text-btn" data-a="reset">Reset shapes</button></div>` : ''}`;
+        <div class="sh-title">Scoring</div>
+        ${slider('w.dist', 'Lost at the farthest spot', sh.w.dist, 0, 0.9)}${slider('w.behind', 'Lost when hidden behind someone', sh.w.behind, 0, 0.9)}
+        <button class="text-btn" data-a="reset">Reset shapes and scoring</button></div>` : ''}`;
     el.querySelector('[data-a="close"]').onclick = () => toggle(false);
     el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { UI.tab = b.dataset.tab; localStorage.setItem('sf.rankTab', UI.tab); render(); api.renderAll(); }; });
     el.querySelectorAll('.rank-row').forEach((b) => { b.onclick = () => {
@@ -139,8 +183,14 @@
       const share = key === 'both' ? (pf.t + pf.tri) / 2 / pf.n : pf[key] / pf.n;
       return { name: f.name, share };
     }).filter(Boolean);
-    const inn = parts.filter((p) => p.share >= 0.6), out = parts.filter((p) => p.share < 0.2);
-    return `<div><b>In view:</b> ${inn.map((p) => esc(p.name)).join(', ') || 'none'}</div><div><b>Out of view:</b> ${out.map((p) => esc(p.name)).join(', ') || 'none'}</div>`;
+    const inn = parts.filter((p) => p.share >= 0.6), out = parts.filter((p) => p.share < 0.15);
+    const r = x.r, dur = sc.dur;
+    const inA = key === 't' ? r.inT : key === 'tri' ? r.inTri : (r.inT + r.inTri) / 2;
+    const beh = key === 't' ? r.behindT : key === 'tri' ? r.behindTri : (r.behindT + r.behindTri) / 2;
+    const top = Object.entries(r.blockers).sort((a, b) => b[1] - a[1])[0];
+    const who = top ? (api.project.dancers.find((d) => d.id === top[0]) || {}).name : null;
+    return `<div><b>In the area:</b> ${Math.round((inA / dur) * 100)}% of the time · <b>behind someone:</b> ${Math.round((beh / dur) * 100)}%${who && beh > 0 ? ` (mostly ${esc(who)})` : ''}</div>
+      <div><b>Well seen in:</b> ${inn.map((p) => esc(p.name)).join(', ') || 'none'}</div><div><b>Hardly seen in:</b> ${out.map((p) => esc(p.name)).join(', ') || 'none'}</div>`;
   }
   function dragHead(el) {
     const h = el.querySelector('.rank-head');

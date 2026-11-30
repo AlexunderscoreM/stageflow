@@ -49,8 +49,9 @@ A desktop app for designing dance formations synced to music. Built with Electro
   - **⊥ Judges:** an upside-down T, made of a band across the front of the stage plus a stem up the centre.
   - **▼ Audience:** a triangle pointing at the audience. Its point sits 1 marker in front of the stage, and it widens toward the back.
   - **Both:** the average of the two areas.
-  - Each row shows the share of the segment in view, a bar against the leader, and how far above or below the average that dancer is. Moves count; time off stage counts as out of view.
-  - Click a dancer to select them and see which formations have them in or out of view.
+  - **Score (0–100):** worked out moment by moment over the segment, moves included, and averaged. Inside an area you start at full marks, which drop the farther you are from the **front-centre point** of the stage (up to 50% lost at the farthest spot). They drop **more while someone is in front of you** (up to 60% lost when fully hidden). The judges look straight on from the front; the audience looks from the triangle's point. Outside the area or off stage scores 0. Each row shows the score, a bar against the leader, and how far above or below the average that dancer is.
+  - *Adjust shapes & scoring…* also has sliders for those two penalties.
+  - Click a dancer to select them and see how much of the time they're in the area, how much they're behind someone (and mostly whom), and which formations they're well seen or hardly seen in.
   - *Show areas on stage* shades the areas. *Adjust shapes…* changes their size and how far in front of the stage the triangle's point sits (saved with the segment). Drag the panel by its title.
 - **Drafts:** try another version of part of the routine without losing the original.
   - Right-click a formation in the timeline → **Make a draft of this formation** (or *from here to …* for several), or right-click empty timeline space → **Make a draft starting here**.
