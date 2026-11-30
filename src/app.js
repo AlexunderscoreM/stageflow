@@ -1937,10 +1937,21 @@ function renderDancerList() {
     del.className = 'icon-btn del'; del.title = 'Remove dancer';
     del.innerHTML = ICONS.trash;
     del.addEventListener('click', (e) => { e.stopPropagation(); deleteDancer(d.id); });
+    const rb = document.createElement('button');
+    rb.className = 'icon-btn roster-pick' + (window.StageRoster && StageRoster.isPlaceholder(d) ? ' hint' : '') + (d.memberId ? ' linked' : '');
+    rb.title = d.memberId ? 'Linked to the roster — click to assign someone else' : 'Assign a name from a roster';
+    rb.innerHTML = ICONS.users;
+    rb.addEventListener('mousedown', (e) => e.stopPropagation());
+    rb.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!window.StageRoster) return;
+      const r = rb.getBoundingClientRect();
+      showMenu(r.left, r.bottom + 4, await StageRoster.pickerItems(d.id), `Who is ${d.name}?`);
+    });
     const meta = document.createElement('span');
     meta.className = 'dmeta';
     meta.textContent = [skillOf(d) ? '★'.repeat(skillOf(d)) : '', d.height && window.StageRoster ? StageRoster.formatHeight(d.height) : ''].filter(Boolean).join(' · ');
-    li.append(sw, name, meta, del);
+    li.append(sw, name, meta, rb, del);
     li.addEventListener('mousedown', (e) => {
       if (e.target.closest('.del')) return;
       if (e.shiftKey || e.ctrlKey || e.metaKey) {

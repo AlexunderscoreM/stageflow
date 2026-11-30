@@ -711,3 +711,10 @@ body.has-drafts #tlContent { height: 198px; }
 #saveNotice .ic { width: 20px; height: 20px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; flex: none; }
 #saveNotice.ok .ic { background: #81c995; color: #0d3b1e; }
 #saveNotice.bad .ic { background: #f28b82; color: #3c0d0d; }
+
+/* assign from roster */
+#dancerList .roster-pick { width: 26px; height: 26px; opacity: 0; flex: none; }
+#dancerList .roster-pick .ic { width: 15px; height: 15px; }
+#dancerList li:hover .roster-pick, #dancerList .roster-pick.hint, #dancerList .roster-pick.linked { opacity: 1; }
+#dancerList .roster-pick.hint { color: var(--primary); }
+#dancerList .roster-pick.linked { color: #81c995; }

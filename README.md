@@ -22,6 +22,11 @@ A desktop app for designing dance formations synced to music. Built with Electro
 - Each segment picks which style it's **rated for** (Dancers tab → Roster). That style's levels drive the stars, the 3D name tags and *colour by skill*.
 - **Link a roster to a set** (picker on the set card). The set's first new segment starts with exactly those people, and the ↻ button applies the roster to **every segment** in the set: same-name dancers get the roster's details, and missing people are added at the front of the stage.
 - In the editor's **Dancers** tab you can apply any roster to the current segment, and edit each selected dancer's **profile** (gender, height, and skill per style).
+- **Who is "Dancer 3"?** Give any dancer a name from a roster:
+  - the 👥 button on their row in the Dancers list (always shown for placeholder names like *Dancer 3*), or
+  - *Roster person* in their Profile.
+
+  They take that person's name, gender, height and skills and stay linked to the roster; their spots and colour don't change. If that person is already in the segment, the two dancers swap names. **Name "Dancer #" placeholders from this roster** (Dancers tab → Roster) fills every *Dancer 1, Dancer 2…* with people from the chosen roster who aren't in the segment yet, in roster order.
 - **Edits go both ways.** Change a name, colour, gender, height or skill in the roster table, or on a roster-linked dancer in the editor, and the roster is updated.
 - In the **3D view** each dancer is their real **height**, gets a **build** by gender (narrower shoulders and wider hips for female, broader shoulders for male, neutral otherwise), and shows their **skill** as stars on their name tag.
 - In 2D you can **colour dancers by skill, height or gender** (Stage tab → View) to help with placement, with a legend on stage.

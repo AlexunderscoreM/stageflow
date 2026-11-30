@@ -146,6 +146,9 @@
     sel.innerHTML = data.rosters.length ? data.rosters.map((r) => `<option value="${r.id}">${esc(r.name)} (${r.members.length})</option>`).join('') : '<option value="">No rosters yet</option>';
     if (data.rosters.some((r) => r.id === keep)) sel.value = keep;
     $('#btnApplyRoster').disabled = !data.rosters.length;
+    const holders = api.project.dancers.filter(isPlaceholder).length;
+    $('#btnFillNames').disabled = !data.rosters.length || !holders;
+    $('#btnFillNames').textContent = holders ? `Name the ${holders} “Dancer #” from this roster` : 'Name “Dancer #” placeholders from this roster';
     const rb = $('#rateBy');
     const st = currentStyle();
     rb.innerHTML = projectStyles().map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
@@ -161,6 +164,19 @@
     prof.appendChild(title);
     if (!ds.length) { const t = document.createElement('div'); t.className = 'muted small'; t.textContent = 'Select dancers to set gender, skill and height. These shape the dancers in the 3D view.'; prof.appendChild(t); return; }
     const same = (k) => (ds.every((d) => (d[k] || '') === (ds[0][k] || '')) ? ds[0][k] || '' : null);
+    if (ds.length === 1 && data.rosters.length) {
+      const d = ds[0];
+      const l = document.createElement('label'); l.className = 'field'; l.style.marginBottom = '8px';
+      const opts = data.rosters.map((r) => `<optgroup label="${esc(r.name)}">${r.members.filter((m) => m.name && m.name.trim()).map((m) => {
+        const who = api.project.dancers.find((x) => x.memberId === m.id && x.id !== d.id);
+        return `<option value="${m.id}">${esc(m.name)}${who ? ' · already in this segment (swap)' : ''}</option>`;
+      }).join('')}</optgroup>`).join('');
+      l.innerHTML = `<span>Roster person</span><select><option value="">${d.memberId ? '— Unlink (keep the name) —' : '— Not linked —'}</option>${opts}</select>`;
+      const sel = l.querySelector('select');
+      sel.value = d.memberId && data.rosters.some((r) => r.members.some((m) => m.id === d.memberId)) ? d.memberId : '';
+      sel.addEventListener('change', () => (sel.value ? assign(d.id, sel.value) : unlink(d.id)));
+      prof.appendChild(l);
+    }
     const grid = document.createElement('div'); grid.className = 'grid2';
     const mkSel = (label, opts, value, onChange) => {
       const l = document.createElement('label'); l.className = 'field';
@@ -241,13 +257,87 @@
 
   function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
+  // ---------------------------------------------------------------------------
+  // Assign a roster person to a dancer in this segment
+  // ---------------------------------------------------------------------------
+  const PLACEHOLDER = /^\s*dancer\s*\d+\s*$/i;
+  const isPlaceholder = (d) => !d.memberId && PLACEHOLDER.test(d.name || '');
+  /** Everyone on every roster: [{ roster, member }] */
+  async function people() {
+    const data = await load();
+    return data.rosters.flatMap((r) => r.members.filter((m) => m.name && m.name.trim()).map((m) => ({ roster: r, member: m })));
+  }
+  const identity = (d) => ({ name: d.name, memberId: d.memberId, gender: d.gender || '', skills: { ...(d.skills || {}) }, skill: d.skill || 0, height: d.height || null });
+  function setIdentity(d, id) {
+    d.name = id.name; d.gender = id.gender; d.skills = id.skills; d.skill = id.skill; d.height = id.height;
+    if (id.memberId) d.memberId = id.memberId; else delete d.memberId;
+  }
+  /** Make dancer `dancerId` this roster person. If someone else in the segment already is, the two trade identities. */
+  async function assign(dancerId, memberId) {
+    const p = (await people()).find((x) => x.member.id === memberId);
+    const d = api.project.dancers.find((x) => x.id === dancerId);
+    if (!p || !d) return;
+    const m = p.member;
+    const other = api.project.dancers.find((x) => x !== d && (x.memberId === m.id || (!x.memberId && x.name.trim().toLowerCase() === m.name.trim().toLowerCase())));
+    api.mutate(() => {
+      if (other) setIdentity(other, identity(d));          // they swap: the other dancer takes this one's old name
+      setIdentity(d, { name: m.name.trim(), memberId: m.id, gender: m.gender || '', skills: { ...(m.skills || {}) }, skill: 0, height: m.height || null });
+      api.project.styles = projectStyles().map(({ id, name }) => ({ id, name }));
+    });
+    if (api.saveNotice) api.saveNotice(other ? `${m.name} assigned — ${other.name} now has the old name` : `${m.name} (${p.roster.name}) assigned`, 'ok');
+  }
+  /** Stop linking a dancer to the roster (keeps the name). */
+  function unlink(dancerId) {
+    const d = api.project.dancers.find((x) => x.id === dancerId);
+    if (d && d.memberId) api.mutate(() => { delete d.memberId; });
+  }
+  /** Give every "Dancer 1, Dancer 2 …" a person from the roster who isn't in the segment yet, in roster order. */
+  async function fillPlaceholders(rosterId) {
+    const data = await load();
+    const r = data.rosters.find((x) => x.id === rosterId);
+    if (!r) return 0;
+    const inSeg = new Set(api.project.dancers.map((d) => d.memberId).filter(Boolean));
+    const names = new Set(api.project.dancers.map((d) => d.name.trim().toLowerCase()));
+    const free = r.members.filter((m) => m.name && m.name.trim() && !inSeg.has(m.id) && !names.has(m.name.trim().toLowerCase()));
+    const holders = api.project.dancers.filter(isPlaceholder).sort((a, b) => (parseInt(a.name.replace(/\D+/g, ''), 10) || 0) - (parseInt(b.name.replace(/\D+/g, ''), 10) || 0));
+    const n = Math.min(free.length, holders.length);
+    if (!n) return 0;
+    api.mutate(() => {
+      for (let k = 0; k < n; k++) setIdentity(holders[k], { name: free[k].name.trim(), memberId: free[k].id, gender: free[k].gender || '', skills: { ...(free[k].skills || {}) }, skill: 0, height: free[k].height || null });
+      api.project.styles = projectStyles().map(({ id, name }) => ({ id, name }));
+    });
+    return n;
+  }
+  /** Menu of roster people for one dancer (used by the dancer list's roster button). */
+  async function pickerItems(dancerId) {
+    const data = await load();
+    const d = api.project.dancers.find((x) => x.id === dancerId);
+    const items = [];
+    if (!data.rosters.length) return [{ label: 'No rosters yet — make one on the Dashboard (Roster tab)', disabled: true, action: () => {} }];
+    for (const r of data.rosters) {
+      items.push({ section: r.name });
+      for (const m of r.members.filter((x) => x.name && x.name.trim())) {
+        const who = api.project.dancers.find((x) => x.memberId === m.id);
+        const here = who && who.id === dancerId;
+        items.push({ label: `${here ? '✓ ' : ''}${m.name}${here ? ' (this dancer)' : who ? ' · already in this segment — swap names' : ''}`, disabled: here, action: () => assign(dancerId, m.id) });
+      }
+    }
+    if (d && d.memberId) items.push({ sep: true }, { label: 'Unlink from the roster (keep the name)', action: () => unlink(dancerId) });
+    return items;
+  }
+
   $('#btnApplyRoster').addEventListener('click', applySelected);
+  $('#btnFillNames').addEventListener('click', async () => {
+    const id = $('#rosterSelect').value;
+    const n = await fillPlaceholders(id);
+    if (api.saveNotice) api.saveNotice(n ? `Named ${n} dancer${n === 1 ? '' : 's'} from the roster` : 'Nothing to fill: no “Dancer 1, 2 …” names left, or everyone on this roster is already in the segment', n ? 'ok' : 'bad');
+  });
   $('#rateBy').addEventListener('change', (e) => api.mutate(() => {
     const p = api.project;
     p.styles = projectStyles(p).map(({ id, name }) => ({ id, name }));
     p.settings.danceStyle = e.target.value;
   }));
 
-  window.StageRoster = { GENDERS, SKILLS, DEFAULT_HEIGHT, DEFAULT_STYLES, load, save, invalidate, parseHeight, formatHeight, heightUnit, stars, applyToProject, renderEditor,
+  window.StageRoster = { assign, unlink, fillPlaceholders, pickerItems, isPlaceholder, GENDERS, SKILLS, DEFAULT_HEIGHT, DEFAULT_STYLES, load, save, invalidate, parseHeight, formatHeight, heightUnit, stars, applyToProject, renderEditor,
     projectStyles, currentStyle, effectiveSkill, pushToRoster };
 })();
