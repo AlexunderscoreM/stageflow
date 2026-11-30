@@ -40,6 +40,13 @@ A desktop app for designing dance formations synced to music. Built with Electro
   - mirror, line up, space evenly and center tools
 - **Editing while dancers move:** with the playhead in the striped (moving) part of a block, each dancer's end spot shows as a dashed outline. Drag the outlines (or the moving dancers), use W A S D, rotate or the Arrange tools, and you change the formation they're moving into.
 - **Auto route** (Properties → *Auto route*, or right-click a formation): StageFlow decides who goes to which spot of the formation so the total travel from the previous formation is as short as possible. That's an exact optimum, and the straight paths never cross. The formation's shape doesn't change; only who stands where. Dancers who trade spots trade their **whole track for the rest of the segment**: spots, paths, formation layers and move clips (a clip running across the change is split there). With dancers selected, only they trade. *Auto route the whole segment* does every formation in turn. The note shows the saving, and one Ctrl+Z undoes it.
+- **View ranking** (🏆 *Ranking*, bottom-left of the stage): scores each dancer over the segment by how much of the time they spend in view, and ranks them against each other.
+  - **⊥ Judges:** an upside-down T, made of a band across the front of the stage plus a stem up the centre.
+  - **▲ Audience:** a triangle, wide along the front and narrowing to the back centre.
+  - **Both:** the average of the two areas.
+  - Each row shows the share of the segment in view, a bar against the leader, and how far above or below the average that dancer is. Moves count; time off stage counts as out of view.
+  - Click a dancer to select them and see which formations have them in or out of view.
+  - *Show areas on stage* shades the areas. *Adjust shapes…* changes their size (saved with the segment). Drag the panel by its title.
 - **Drafts:** try another version of part of the routine without losing the original.
   - Right-click a formation in the timeline → **Make a draft of this formation** (or *from here to …* for several), or right-click empty timeline space → **Make a draft starting here**.
   - The draft's formations show in green, with a bar in the **Drafts** row. Edit them like any formation: move people, add formations, change timing.

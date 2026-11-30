@@ -978,6 +978,7 @@ function drawStage() {
 
   // ----- paths & ghosts (SVG) -----
   layerPaths.innerHTML = '';
+  if (window.StageRank) StageRank.drawOverlay(layerPaths, toScreen, svgEl);   // judges / audience view areas
   if (state.showPaths && pi > 0) {
     const from = fs[pi - 1], to = fs[pi];
     const onlySel = state.selected.size > 0;
@@ -2390,6 +2391,7 @@ function renderAll() {
   renderColorLegend();
   if (window.StageChoreo) window.StageChoreo.render();
   if (window.StageBeats) window.StageBeats.render();
+  if (window.StageRank) window.StageRank.refresh();
 }
 
 /** In-app text prompt (window.prompt is not available in Electron). Resolves to the trimmed text or null. */
@@ -3201,6 +3203,7 @@ window.__stageflow = {
   mutate, pause, play, togglePlay, renderAll, showView, saveProject, newProject, confirmDiscard, defaultProject, normalizeProject, exportPng,
   askText, formations, activeFormation, panelFormationIndex, timelineDuration, fmtTime, fmtNum, uid, ICONS, btn, setLeftTab, setPanel, setVolume,
   removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, dancerLook, layerChoreo, blockIndexAt,
+  drawStage: () => drawStage(),
   renderChoreoUI: () => window.StageChoreo && window.StageChoreo.render()
 };
 

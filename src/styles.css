@@ -668,3 +668,39 @@ body.has-drafts #tlContent { height: 198px; }
 .draft-note { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(129,201,149,.14); color: #c6e9cf; font-size: 12px; }
 .draft-note span { flex: 1; }
 .ctx-menu .ctx-sec { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); padding: 8px 10px 3px; }
+
+/* view ranking */
+#btnRank { bottom: 12px; left: 12px; cursor: pointer; pointer-events: auto; z-index: 7; font-size: 12px; color: var(--text); padding: 5px 12px; }
+#btnRank.on { background: rgba(168,199,250,.2); color: var(--primary); }
+#rankPanel { pointer-events: auto; position: absolute; left: 12px; bottom: 52px; width: 360px; max-height: calc(100% - 70px); display: flex; flex-direction: column; background: #2a2b2e; border: 1px solid rgba(255,255,255,.1); border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.45); z-index: 8; overflow: hidden; font-size: 12.5px; }
+#rankPanel.hidden { display: none; }
+.rank-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 6px 14px; cursor: move; }
+.rank-head b { font-size: 14px; }
+.rank-head .muted { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-tabs { display: flex; gap: 4px; padding: 0 12px; }
+.rank-tabs button { flex: 1; padding: 6px 4px; border-radius: 8px; color: var(--muted); font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 5px; }
+.rank-tabs button.on { background: rgba(168,199,250,.16); color: var(--primary); }
+.rank-tabs .ic { font-weight: 700; }
+.rank-sub { padding: 8px 14px 6px; }
+.rank-list { overflow-y: auto; padding: 0 8px 6px; flex: 1; min-height: 0; }
+.rank-row { display: grid; grid-template-columns: 22px 10px 1fr 80px 38px 44px; align-items: center; gap: 6px; width: 100%; padding: 5px 6px; border-radius: 8px; text-align: left; color: var(--text); }
+.rank-row:hover { background: rgba(255,255,255,.05); }
+.rank-row.sel { background: rgba(168,199,250,.12); }
+.rank-row .rk { font-weight: 700; color: var(--muted); text-align: right; }
+.rank-row i { width: 10px; height: 10px; border-radius: 5px; }
+.rank-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-row .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+.rank-row .bar span { display: block; height: 100%; border-radius: 3px; opacity: .85; }
+.rank-row .val { text-align: right; font-variant-numeric: tabular-nums; }
+.rank-row .cmp { text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rank-row .cmp.up { color: #81c995; }
+.rank-row .cmp.down { color: #f28b82; }
+.rank-detail { margin: 0 6px 6px 34px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.rank-detail b { color: var(--text); font-weight: 500; }
+.rank-foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; border-top: 1px solid rgba(255,255,255,.07); }
+.rank-shape { padding: 4px 14px 12px; border-top: 1px solid rgba(255,255,255,.07); }
+.rank-shape .sh-title { font-size: 11px; color: var(--muted); margin: 8px 0 2px; }
+.sh-row { display: grid; grid-template-columns: 1fr 120px 36px; align-items: center; gap: 8px; font-size: 12px; }
+.sh-row em { font-style: normal; color: var(--muted); text-align: right; font-size: 11px; }
+.view-areas .va-t { fill: rgba(197,138,249,.16); stroke: rgba(197,138,249,.7); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.view-areas .va-tri { fill: rgba(253,214,99,.12); stroke: rgba(253,214,99,.7); stroke-width: 1.5; stroke-dasharray: 5 4; }
