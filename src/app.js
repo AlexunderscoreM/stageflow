@@ -1999,6 +1999,12 @@ function renderFormationProps() {
   }
   el.appendChild(timeRow(prev ? 'Arrive' : 'Start', f.start, (v) => setFormationArrive(i, v), 'When dancers reach this formation'));
   el.appendChild(timeRow('End', f.end, (v) => setFormationEnd(i, v), 'When dancers start moving to the next formation'));
+  if (prev) {
+    const ar = btn(state.selected.size >= 2 ? `Auto route the ${state.selected.size} selected` : 'Auto route (shortest paths)', () => autoRoute(i, [...state.selected]),
+      { cls: 'tonal wide', title: 'Reassign who goes to which spot so everyone travels the shortest way from the previous formation (paths never cross). Dancers who trade spots trade their whole track — spots, paths, layers and move clips — for the rest of the segment. With dancers selected, only they trade.' });
+    ar.style.marginTop = '8px';
+    el.appendChild(ar);
+  }
 
   const g = document.createElement('div');
   g.className = 'grid2';
@@ -2586,6 +2592,116 @@ function flipSpots(f, ids, axis) {
   ids = ids && ids.length ? ids : project.dancers.map((d) => d.id);
   mutate(() => { for (const id of ids) { const p = f.positions[id]; if (p) p[axis] = -p[axis]; } });
 }
+// ---------------------------------------------------------------------------
+// Auto route: decide who goes to which spot of a formation so the total travel from the previous
+// formation is as short as possible (optimal assignment; straight paths then never cross). Dancers who
+// trade spots trade their whole track for the rest of the segment: spots, paths, layers, move clips.
+// ---------------------------------------------------------------------------
+/** Minimum-cost assignment (Hungarian algorithm). cost[r][c], square. Returns col for each row. */
+function assignMin(cost) {
+  const n = cost.length, INF = 1e18;
+  const u = new Float64Array(n + 1), v = new Float64Array(n + 1), p = new Int32Array(n + 1), way = new Int32Array(n + 1);
+  for (let i = 1; i <= n; i++) {
+    p[0] = i; let j0 = 0;
+    const minv = new Float64Array(n + 1).fill(INF), used = new Uint8Array(n + 1);
+    do {
+      used[j0] = 1;
+      const i0 = p[j0]; let delta = INF, j1 = 0;
+      for (let j = 1; j <= n; j++) {
+        if (used[j]) continue;
+        const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+        if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }
+        if (minv[j] < delta) { delta = minv[j]; j1 = j; }
+      }
+      for (let j = 0; j <= n; j++) { if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else minv[j] -= delta; }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do { const j1 = way[j0]; p[j0] = p[j1]; j0 = j1; } while (j0);
+  }
+  const res = new Array(n);
+  for (let j = 1; j <= n; j++) res[p[j] - 1] = j - 1;
+  return res;
+}
+/** Work out the best spots for formation i. Returns { take: Map(dancer → dancer whose track they take), before, after, longest… }. */
+function planAutoRoute(i, onlyIds) {
+  const fs = formations(), prev = fs[i - 1], f = fs[i];
+  if (!prev || !f) return null;
+  const ids = (onlyIds && onlyIds.length >= 2 ? onlyIds : project.dancers.map((d) => d.id)).filter((id) => prev.positions[id] && f.positions[id]);
+  if (ids.length < 2) return null;
+  const dist = (a, s) => Math.hypot(f.positions[s].x - prev.positions[a].x, f.positions[s].y - prev.positions[a].y);
+  // a hair of preference for keeping your own spot, so equal choices never cause pointless trades
+  const cost = ids.map((a) => ids.map((s) => dist(a, s) - (a === s ? 1e-6 : 0)));
+  const col = assignMin(cost);
+  const take = new Map();
+  let before = 0, after = 0, longBefore = 0, longAfter = 0;
+  ids.forEach((a, r) => {
+    const s = ids[col[r]];
+    if (s !== a) take.set(a, s);
+    const d0 = dist(a, a), d1 = dist(a, s);
+    before += d0; after += d1; longBefore = Math.max(longBefore, d0); longAfter = Math.max(longAfter, d1);
+  });
+  return { i, take, before, after, longBefore, longAfter, count: ids.length };
+}
+/** Apply a plan: from formation i to the end of the segment, each dancer a takes over the track of take.get(a). */
+function applyAutoRoute(plan) {
+  if (!plan || !plan.take.size) return;
+  const fs = formations(), T = fs[plan.i - 1].end;          // the move into formation i starts here
+  const mapId = (id) => { for (const [a, s] of plan.take) if (s === id) return a; return id; };   // old owner of a track → new owner
+  for (let k = plan.i; k < fs.length; k++) {
+    const f = fs[k], pos = {}, paths = {};
+    for (const [a, s] of plan.take) { pos[a] = f.positions[s]; if (f.paths && f.paths[s]) paths[a] = f.paths[s]; }
+    for (const [a] of plan.take) {
+      f.positions[a] = pos[a];
+      if (k === plan.i || !paths[a]) delete f.paths[a]; else f.paths[a] = paths[a];   // into formation i: straight, shortest
+    }
+    for (const L of f.layers || []) L.dancerIds = L.dancerIds.map(mapId);
+  }
+  // move clips placed on dancers from the move into formation i onwards (a placement running across it is split there)
+  const add = [];
+  for (const a of project.choreo) {
+    if (!a.dancerIds.some((id) => mapId(id) !== id)) continue;
+    const remap = (pl) => {
+      pl.dancerIds = pl.dancerIds.map(mapId);
+      if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m]));
+    };
+    if (a.start >= T - 1e-6) remap(a);
+    else if (a.start + a.duration > T + 1e-6) {
+      const b = { ...a, id: uid(), start: T, offset: (a.offset || 0) + (T - a.start), duration: a.start + a.duration - T, dancerIds: [...a.dancerIds], mirrorFor: { ...(a.mirrorFor || {}) } };
+      a.duration = T - a.start;
+      remap(b); add.push(b);
+    }
+  }
+  project.choreo.push(...add);
+}
+function autoRoute(i, onlyIds, { quiet = false } = {}) {
+  const plan = planAutoRoute(i, onlyIds);
+  const fs = formations(), unit = project.stage.unit;
+  if (!plan) { if (!quiet) flashNote('Auto route needs a formation before this one and at least two dancers.'); return null; }
+  if (!plan.take.size) { if (!quiet) flashNote(`“${fs[i].name}” already has the shortest paths — nobody needs to trade spots.`); return plan; }
+  mutate(() => applyAutoRoute(plan));
+  if (!quiet) {
+    const pct = plan.before > 0 ? Math.round((1 - plan.after / plan.before) * 100) : 0;
+    flashNote(`Auto route into “${fs[i].name}”: ${plan.take.size} dancers trade spots · total travel ${fmtNum(plan.before, 1)} → ${fmtNum(plan.after, 1)} ${unit} (−${pct}%) · longest ${fmtNum(plan.longBefore, 1)} → ${fmtNum(plan.longAfter, 1)} ${unit}. Their tracks carry on to the end of the segment. Ctrl+Z undoes it.`);
+  }
+  return plan;
+}
+/** Every formation in turn (each step already carries its trades forward). One undo step. */
+function autoRouteAll(onlyIds) {
+  const fs = formations();
+  if (fs.length < 2) { flashNote('Auto route needs at least two formations.'); return; }
+  let trades = 0, before = 0, after = 0;
+  mutate(() => {
+    for (let i = 1; i < fs.length; i++) {
+      const plan = planAutoRoute(i, onlyIds);
+      if (!plan) continue;
+      before += plan.before; after += plan.after; trades += plan.take.size;
+      applyAutoRoute(plan);
+    }
+  });
+  const pct = before > 0 ? Math.round((1 - after / before) * 100) : 0;
+  flashNote(trades ? `Auto routed every formation: ${trades} spot trades · total travel ${fmtNum(before, 1)} → ${fmtNum(after, 1)} ${project.stage.unit} (−${pct}%). Ctrl+Z undoes it.` : 'Every formation already has the shortest paths.');
+}
+
 /** Swap two dancers' spots and paths in formation i and every formation after it. */
 function swapRest(i, ids) {
   if (ids.length !== 2) return;
@@ -2654,6 +2770,9 @@ function formationMenuItems(i, ids) {
     { label: `Flip ${who} front ↔ back`, action: () => flipSpots(f, ids, 'y') },
     ids.length === 2 ? { label: 'Swap these two dancers (this formation)', action: () => swapTwo(f, ids) } : null,
     ids.length === 2 && next ? { label: `Swap these two from here to the end (${fs.length - i} formations)`, action: () => swapRest(i, ids) } : null,
+    { sep: true },
+    { label: ids.length >= 2 ? `Auto route the ${ids.length} selected into this formation` : 'Auto route into this formation (shortest paths)', disabled: !prev, action: () => autoRoute(i, ids) },
+    { label: ids.length >= 2 ? `Auto route the ${ids.length} selected through the whole segment` : 'Auto route the whole segment', disabled: fs.length < 2, action: () => autoRouteAll(ids) },
     { sep: true },
     { label: 'Duplicate formation', action: () => { mutate(() => { insertFormationAfter(i, f.positions, `${f.name} (copy)`); }); setTime(state.time); followPlayhead(true); } },
     { label: 'New formation after this', action: () => { mutate(() => { insertFormationAfter(i, f.positions); }); setTime(state.time); followPlayhead(true); } },
