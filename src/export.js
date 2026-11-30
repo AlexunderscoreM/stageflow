@@ -164,6 +164,14 @@
     // preview with the copy of the viewer bundled in the app (works before the web version is published)
     window.open(`viewer/index.html#s=${lastShare}`, 'stageflow-viewer');
   });
+  /** Dancer view: what a dancer sees on their phone for this segment (as it is now, saved or not). */
+  async function openDancerView() {
+    const code = await SFShare.encode(api.project);
+    window.open(`viewer/index.html#s=${code}`, 'stageflow-viewer');
+  }
+  api.openDancerView = openDancerView;
+  const dv = $('#btnDancerView');
+  if (dv) dv.addEventListener('click', () => (api.state.view === 'editor' ? openDancerView() : null));
   $('#btnShareBack').addEventListener('click', () => { $('.export-options').classList.remove('hidden'); $('#shareOptions').classList.add('hidden'); });
   $('#shareBase').addEventListener('change', () => { localStorage.setItem('sf.viewerBase', $('#shareBase').value.trim() || DEFAULT_VIEWER); makeShareLink(); });
 

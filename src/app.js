@@ -58,6 +58,7 @@ const ICONS = {
   share: svgIcon('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>'),
   tap: svgIcon('<path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M12 10.5V9.5a1.5 1.5 0 0 1 3 0V11M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.5a6 6 0 0 1-5-2.7L4 15a1.5 1.5 0 0 1 2.5-1.7L9 16"/><path d="M5 4l1 1M15 4l-1 1M10.5 1.5v1"/>'),
   refresh: svgIcon('<path d="M20 11a8 8 0 0 0-14.7-4.3L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.7 4.3L20 16"/><path d="M20 20v-4h-4"/>'),
+  phone: svgIcon('<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>'),
   cloud: svgIcon('<path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5z"/>'),
   layers: svgIcon('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>')
 };
@@ -557,26 +558,57 @@ function serialize() {
   return JSON.stringify({ ...project, audio: state.audioData || null, clips: state.clips });
 }
 
-async function saveProject(saveAs = false) {
+async function saveProject(saveAs = false, { auto = false } = {}) {
   const text = serialize();
-  if (native) {
-    const res = await native.saveProject({ filePath: state.filePath, text, saveAs, suggestedName: `${(project.name || 'Untitled').replace(/[<>:"/\\|?*]+/g, '')}.stageflow` });
-    if (!res) return false;
-    state.filePath = res.filePath;
-    if (res.conflict && res.name) project.name = res.name;   // web: our edits were kept as their own segment
-  } else {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-    a.download = state.filePath || 'Untitled.stageflow';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    state.filePath = a.download;
+  try {
+    if (native) {
+      const res = await native.saveProject({ filePath: state.filePath, text, saveAs, suggestedName: `${(project.name || 'Untitled').replace(/[<>:"/\\|?*]+/g, '')}.stageflow` });
+      if (!res) return false;
+      state.filePath = res.filePath;
+      if (res.conflict && res.name) project.name = res.name;   // web: our edits were kept as their own segment
+    } else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      a.download = state.filePath || 'Untitled.stageflow';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      state.filePath = a.download;
+    }
+  } catch (e) {
+    saveNotice(`Couldn’t save: ${e.message || e}. Your changes are still here — try again.`, 'bad');
+    return false;
   }
   state.dirty = false;
+  state.lastSavedAt = Date.now();
   updateTitle();
   if (window.StageCloud) StageCloud.afterSave();
+  const where = String(state.filePath || '').startsWith('cloud:') ? 'to StageFlow Cloud — your team has it' : native ? 'to this computer' : '— downloaded';
+  saveNotice(`${auto ? 'Auto-saved' : 'Saved'} ${where} · everything’s up to date`, 'ok');
   return true;
 }
+/** Small pop-up under the title bar: ok (green check) or bad. */
+function saveNotice(msg, kind = 'ok') {
+  let n = document.getElementById('saveNotice');
+  if (!n) { n = document.createElement('div'); n.id = 'saveNotice'; document.body.appendChild(n); }
+  n.className = `show ${kind}`;
+  n.innerHTML = `<span class="ic">${kind === 'ok' ? '✓' : '!'}</span><span></span>`;
+  n.lastChild.textContent = msg;
+  clearTimeout(saveNotice.t);
+  saveNotice.t = setTimeout(() => { n.className = kind; }, kind === 'ok' ? 2600 : 7000);
+}
+// Auto-save: every 5 minutes, if there are unsaved changes and the segment has somewhere to go
+const AUTOSAVE_MS = Number(localStorage.getItem('sf.autosaveMs')) || 5 * 60 * 1000;   // the override is for testing
+let autosaveWarned = false;
+setInterval(async () => {
+  if (state.view !== 'editor' || !state.dirty || state.drag || state.tapping) return;
+  if ([...document.querySelectorAll('.modal')].some((m) => !m.classList.contains('hidden'))) return;
+  if (!native || !state.filePath) {
+    // never saved: a file needs a name and place first, so just remind once
+    if (!autosaveWarned) { autosaveWarned = true; saveNotice('Not saved yet — press Ctrl+S once to choose where, then StageFlow saves every 5 minutes', 'bad'); }
+    return;
+  }
+  await saveProject(false, { auto: true });
+}, AUTOSAVE_MS);
 
 async function confirmDiscard() {
   if (!state.dirty) return true;
@@ -3215,7 +3247,7 @@ window.__stageflow = {
   mutate, pause, play, togglePlay, renderAll, showView, saveProject, newProject, confirmDiscard, defaultProject, normalizeProject, exportPng,
   askText, formations, activeFormation, panelFormationIndex, timelineDuration, fmtTime, fmtNum, uid, ICONS, btn, setLeftTab, setPanel, setVolume,
   removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, dancerLook, layerChoreo, blockIndexAt,
-  drawStage: () => drawStage(),
+  drawStage: () => drawStage(), saveNotice,
   renderChoreoUI: () => window.StageChoreo && window.StageChoreo.render()
 };
 
