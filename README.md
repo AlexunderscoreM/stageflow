@@ -72,7 +72,7 @@ A desktop app for designing dance formations synced to music. Built with Electro
   - Hide a layer with its dot, rename it by double-clicking, or change who is in it (*Set to selection*, *+ / − selected*).
   - The timeline block shows how many layers it has. Layers show up in 2D, 3D, video, PDF, teach mode and the phone viewer.
 - **Stage:** width and depth (feet or meters), columns, rows and subdivisions, and which side the audience is on. *Call out spots in* switches between **markers** and distance.
-- **Music:** MP3, WAV, OGG, M4A, AAC or FLAC, with a waveform on the timeline. The audio is saved inside the segment file.
+- **Music:** MP3, M4A, WAV, AAC, OGG/Opus, FLAC, or the sound from an MP4/MOV, with a waveform on the timeline. Load it with the button, or drop the file onto the Music card or the timeline's music row. The audio is saved with the segment. Apple Lossless (ALAC) M4A files can't be played by browsers; StageFlow says so and explains how to convert them to an AAC version.
 - **Tapped beats (Music tab → Beats):**
   - Press **Tap beats**; the music plays, and you hit **Space** on every beat (Enter or Esc to finish).
   - **Sections that don't start on an 8-count:** press **1** (or **Shift + Space**, or right-click the tap pad) on the beat where the new section starts. It's tapped as a beat, and counting restarts there at "1" of a new 8-count; the 8-count before it can be short (e.g. a 4-count bridge). Later you can add or remove these at the playhead in the Beats card; they show as red marks on the music row.

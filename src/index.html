@@ -176,7 +176,7 @@
           <div class="audio-txt"><div id="audioName"></div><div id="audioMeta" class="muted small"></div></div>
         </div>
         <div class="add-row">
-          <button id="btnLoadAudio" class="filled" data-icon="open"><span>Load MP3 / WAV</span></button>
+          <button id="btnLoadAudio" class="filled" data-icon="open" title="MP3, M4A, WAV, AAC, OGG, FLAC or MP4 — you can also drop a file on this card or on the timeline’s music row"><span>Load music (MP3, M4A, WAV…)</span></button>
           <button id="btnRemoveAudio" class="tonal">Remove</button>
         </div>
         <div class="card">
@@ -457,7 +457,7 @@
   </div>
 
   <input type="file" id="fileProject" accept=".stageflow,.json" hidden />
-  <input type="file" id="fileAudio" accept=".mp3,.wav,.ogg,.m4a,.aac,.flac,audio/*" hidden />
+  <input type="file" id="fileAudio" accept=".mp3,.m4a,.wav,.aac,.ogg,.oga,.opus,.flac,.m4b,.mp4,.mov,.webm,audio/*,audio/mp4,audio/x-m4a" hidden />
   <input type="file" id="fileVideo" accept="video/*" hidden />
   <input type="file" id="filePdf" accept="application/pdf,.pdf" hidden />
   <script src="webnative.js"></script>

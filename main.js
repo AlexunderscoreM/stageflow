@@ -10,7 +10,7 @@ let pendingOpenPath = null;
 
 const SRC = path.join(__dirname, 'src');
 const PROJECT_FILTERS = [{ name: 'StageFlow Segment', extensions: ['stageflow', 'json'] }];
-const AUDIO_FILTERS = [{ name: 'Audio', extensions: ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'] }];
+const AUDIO_FILTERS = [{ name: 'Music', extensions: ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'oga', 'opus', 'flac', 'm4b', 'mp4', 'mov', 'webm', 'M4A', 'MP3', 'WAV'] }, { name: 'All files', extensions: ['*'] }];
 const VIDEO_FILTERS = [{ name: 'Video', extensions: ['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi'] }];
 
 // The UI is served from app://bundle/… so fetch(), WebAssembly and ES modules behave like a normal web page.

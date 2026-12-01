@@ -81,7 +81,8 @@ function initials(name) {
 }
 function mimeFromName(name) {
   const ext = String(name).split('.').pop().toLowerCase();
-  return { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac' }[ext] || 'audio/mpeg';
+  return { mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', m4a: 'audio/mp4', m4b: 'audio/mp4', mp4: 'audio/mp4', mov: 'video/quicktime',
+    aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm' }[ext] || 'audio/mpeg';
 }
 function easeFn(s) { return project.settings.easing === 'linear' ? s : s * s * (3 - 2 * s); }
 
@@ -475,7 +476,24 @@ function tick() {
 // ---------------------------------------------------------------------------
 // Audio
 // ---------------------------------------------------------------------------
-async function setAudio(audioData) {
+/** True when an M4A/MP4 holds Apple Lossless audio (which browsers and StageFlow can't play). */
+function isAppleLossless(bytes) {
+  const b = new Uint8Array(bytes), n = Math.min(b.length - 4, 4 * 1024 * 1024);
+  for (let i = 0; i < n; i++) if (b[i] === 0x61 && b[i + 1] === 0x6c && b[i + 2] === 0x61 && b[i + 3] === 0x63) return true;   // 'alac'
+  return false;
+}
+/** Load music. strict: if the file can't be played, keep the old music and throw a message saying why. */
+async function setAudio(audioData, { strict = false } = {}) {
+  if (strict && audioData) {
+    const test = await (await fetch(`data:${audioData.mime};base64,${audioData.data}`)).arrayBuffer();
+    const el = new Audio(URL.createObjectURL(new Blob([test], { type: audioData.mime })));
+    const ok = await new Promise((r) => { el.onloadedmetadata = () => r(el.duration > 0); el.onerror = () => r(false); setTimeout(() => r(el.duration > 0), 4000); });
+    URL.revokeObjectURL(el.src);
+    if (!ok) {
+      if (isAppleLossless(test)) throw new Error(`“${audioData.name}” is an Apple Lossless (ALAC) M4A, which StageFlow can’t play. In Apple Music or iTunes select the song → File → Convert → Create AAC Version (or export it as MP3), then load that file.`);
+      throw new Error(`“${audioData.name}” couldn’t be played. Try an MP3, WAV, or an M4A/AAC version of the song.`);
+    }
+  }
   if (state.audio) {
     state.audio.el.pause();
     URL.revokeObjectURL(state.audio.url);
@@ -528,8 +546,33 @@ async function loadAudioDialog() {
   if (native) res = await native.openAudio();
   else res = await pickFile('#fileAudio', 'dataurl');
   if (!res) return;
-  await setAudio({ name: res.name, mime: mimeFromName(res.name), data: res.data });
+  await loadMusic(res.name, res.data);
+}
+/** Put a picked or dropped music file into the segment (base64 data), with a clear message if it can't play. */
+async function loadMusic(name, data) {
+  try {
+    await setAudio({ name, mime: mimeFromName(name), data }, { strict: true });
+  } catch (e) { saveNotice(e.message, 'bad'); return false; }
   markDirty();
+  saveNotice(`Music loaded: ${name}`, 'ok');
+  return true;
+}
+// drop a music file onto the Music card or the music row of the timeline
+const MUSIC_RE = /\.(mp3|wav|ogg|oga|opus|m4a|m4b|mp4|mov|aac|flac|webm)$/i;
+for (const sel of ['#audioCard', '.row-wave']) {
+  const zone = document.querySelector(sel);
+  if (!zone) continue;
+  zone.addEventListener('dragover', (e) => { if ([...(e.dataTransfer.items || [])].some((it) => it.kind === 'file')) { e.preventDefault(); zone.classList.add('drop-on'); } });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drop-on'));
+  zone.addEventListener('drop', async (e) => {
+    zone.classList.remove('drop-on');
+    const f = [...(e.dataTransfer.files || [])].find((x) => MUSIC_RE.test(x.name) || /^audio\//.test(x.type));
+    if (!f) return;
+    e.preventDefault(); e.stopPropagation();
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    await loadMusic(f.name, btoa(bin));
+  });
 }
 
 // browser fallback file picker
@@ -2412,7 +2455,7 @@ function renderSelectionProps() {
 
 function renderAudioProps() {
   $('#audioName').textContent = state.audioData ? state.audioData.name : 'No music loaded';
-  $('#audioMeta').textContent = state.audioData && state.audio ? `Length ${fmtTime(state.audio.duration)}` : 'MP3, WAV, OGG, M4A, AAC or FLAC';
+  $('#audioMeta').textContent = state.audioData && state.audio ? `Length ${fmtTime(state.audio.duration)}` : 'MP3, M4A, WAV, AAC, OGG, FLAC or MP4 — or drop a file here';
   $('#audioCard').classList.toggle('empty', !state.audioData);
   $('#btnRemoveAudio').disabled = !state.audioData;
 }
