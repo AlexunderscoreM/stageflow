@@ -432,6 +432,7 @@ function setTime(t, { fromAudio = false } = {}) {
   if (prevKey !== `${panelFormationIndex()}:${isMoving()}`) { renderFormationProps(); renderSelectionProps(); updateBlockClasses(); }
   else if (state.selected.size && prevChoreo !== choreoKey()) renderSelectionProps();
   if (pendingMirror && pendingMirror.f !== activeFormation()) hideMirrorChip();
+  if (lastMove && lastMove.f !== activeFormation()) lastMove = null;
   if (!state.playing && window.StageBeats && StageBeats.refreshOne) StageBeats.refreshOne();
   drawStage();
   drawTimeline();
@@ -1305,13 +1306,15 @@ function applyMirror(f, pairs) {
 let pendingMirror = null;
 function hideMirrorChip() { pendingMirror = null; const c = $('#mirrorChip'); if (c) c.classList.remove('show'); }
 /** Called after dancers were moved in formation f. before = their spots before the move (id → {x,y}). */
+let lastMove = null;   // { f, ids, pairs } of the latest move: Tab mirrors it, even after the prompt has gone
 function afterMove(f, ids, before, { inMutate = false } = {}) {
   const mode = mirrorMode();
-  if (mode === 'off') return;
   // keep the pairs while the same dancers keep being nudged
   let pairs;
-  if (pendingMirror && pendingMirror.f === f && pendingMirror.ids.join() === ids.join()) pairs = pendingMirror.pairs;
+  if (lastMove && lastMove.f === f && lastMove.ids.join() === ids.join()) pairs = lastMove.pairs;
   else pairs = findMirrorPartners(f, ids, before);
+  lastMove = { f, ids, pairs };
+  if (mode === 'off') return;
   if (!pairs.length) { hideMirrorChip(); return; }
   if (mode === 'always') {
     if (inMutate) applyMirror(f, pairs); else { applyMirror(f, pairs); markDirty(); }
@@ -1322,13 +1325,40 @@ function afterMove(f, ids, before, { inMutate = false } = {}) {
   pendingMirror = { f, ids, pairs };
   showMirrorChip(pairs, false);
 }
+/** Tab: mirror the latest move for the partners (or, with no recent move, the selected dancers' nearest partners). */
+function mirrorByTab() {
+  const f = activeFormation();
+  if (!f) return false;
+  let pairs = lastMove && lastMove.f === f ? lastMove.pairs : null;
+  if (!pairs || !pairs.length) {
+    // no remembered move: partner = the closest dancer to each selected one's mirror spot (within about two grid squares)
+    const g = gridStep(), tol = Math.max(g.x, g.y) * 2, sel = new Set(state.selected), used = new Set();
+    pairs = [];
+    for (const id of sel) {
+      const p = f.positions[id]; if (!p || Math.abs(p.x) < g.x * 0.45) continue;
+      let best = null, bd = Infinity;
+      for (const d of project.dancers) {
+        if (sel.has(d.id) || used.has(d.id)) continue;
+        const q = f.positions[d.id]; if (!q) continue;
+        const dd = Math.hypot(q.x + p.x, q.y - p.y);
+        if (dd <= tol && dd < bd) { bd = dd; best = d.id; }
+      }
+      if (best) { pairs.push([id, best]); used.add(best); }
+    }
+  }
+  if (!pairs.length) { flashNote('Nobody to mirror: move someone who has a partner on the other side of center, then press Tab'); return true; }
+  mutate(() => applyMirror(f, pairs));
+  pendingMirror = { f, ids: pairs.map((p) => p[0]), pairs };
+  showMirrorChip(pairs, true);
+  return true;
+}
 function showMirrorChip(pairs, done) {
   const c = $('#mirrorChip');
   const name = (id) => (project.dancers.find((d) => d.id === id) || {}).name || '?';
   const who = pairs.length === 1 ? name(pairs[0][1]) : `${pairs.length} partners`;
   c.innerHTML = done
     ? `<span>Mirrored for <b></b></span><button data-m="undo">Undo</button><button data-m="settings" title="Change in Arrange → Mirror partners">Settings</button>`
-    : `<span>Mirror this for <b></b>?</span><button data-m="yes" class="on">Mirror</button><button data-m="always">Always</button><button data-m="no" title="Don’t ask again (change in Arrange)">✕</button>`;
+    : `<span>Mirror this for <b></b>?</span><button data-m="yes" class="on" title="Or press Tab">Mirror <kbd>Tab</kbd></button><button data-m="always">Always</button><button data-m="no" title="Don’t ask again (change in Arrange)">✕</button>`;
   c.querySelector('b').textContent = who;
   c.title = pairs.map(([a, b]) => `${name(a)} ↔ ${name(b)}`).join('\n');
   c.onclick = (e) => {
@@ -1397,7 +1427,9 @@ stageWrap.addEventListener('mousedown', (e) => {
     if (f && state.selected.has(d.id)) {
       const starts = {};
       for (const id of state.selected) starts[id] = { ...f.positions[id] };
-      state.drag = { type: 'move', f, primary: d.id, starts, m0: toStage(x, y), undoPushed: false };
+      // grabbed the moving dancer itself (not its dashed end spot) while dancers move: drop = their end spot
+      const onSpot = (state.endSpots || []).some((sp) => sp.id === d.id && Math.hypot(sp.x - x, sp.y - y) <= dancerRadius() + 3);
+      state.drag = { type: 'move', f, primary: d.id, starts, m0: toStage(x, y), px0: { x, y }, undoPushed: false, toCursor: isMoving() && !onSpot };
     }
     if (pendingMirror) hideMirrorChip();
     selectionChanged();
@@ -1440,9 +1472,10 @@ window.addEventListener('mousemove', (e) => {
     const { x, y } = canvasPoint(e);
     const m = toStage(x, y);
     let dx = m.x - dr.m0.x, dy = m.y - dr.m0.y;
-    if (!dr.undoPushed) { if (Math.hypot(dx, dy) * L.scale < 2) return; pushUndo(); dr.undoPushed = true; }
+    if (!dr.undoPushed) { if (Math.hypot(x - dr.px0.x, y - dr.px0.y) < 2) return; pushUndo(); dr.undoPushed = true; }
     const ps = dr.starts[dr.primary];
-    let target = clampToArea({ x: ps.x + dx, y: ps.y + dy });
+    // normally the grab offset is kept; a dancer grabbed mid-move lands exactly where you let go
+    let target = clampToArea(dr.toCursor ? { x: m.x, y: m.y } : { x: ps.x + dx, y: ps.y + dy });
     if (state.snap && !e.altKey) target = snapPoint(target);
     dx = target.x - ps.x; dy = target.y - ps.y;
     for (const id in dr.starts) {
@@ -3217,6 +3250,7 @@ window.addEventListener('keydown', (e) => {
   // W A S D — move the selected dancer(s) in the current formation
   const wasd = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] }[k];
   if (wasd && !e.altKey) { e.preventDefault(); nudgeSelected(wasd[0], wasd[1], e.shiftKey); return; }
+  if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey) { if (mirrorByTab()) e.preventDefault(); return; }
   if (e.key === ' ') { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); togglePlay(); }
   else if (e.key === 'Escape') { if (state.rotateMode) setRotateMode(false); else { state.selected.clear(); selectionChanged(); } }
   else if (k === 'r') { if (canRotate() || state.rotateMode) { setLeftTab('arrange'); setRotateMode(!state.rotateMode); } }

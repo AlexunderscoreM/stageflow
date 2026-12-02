@@ -720,3 +720,5 @@ body.has-drafts #tlContent { height: 198px; }
 #dancerList .roster-pick.linked { color: #81c995; }
 
 #audioCard.drop-on, .row-wave.drop-on { outline: 2px dashed var(--primary); outline-offset: -4px; }
+
+#mirrorChip kbd { font: inherit; font-size: 10px; opacity: .75; margin-left: 4px; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; }
