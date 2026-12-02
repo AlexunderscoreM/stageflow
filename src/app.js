@@ -10,6 +10,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const native = window.stageflowNative || null;
 const PALETTE = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#3b82f6',
   '#8b5cf6', '#ec4899', '#84cc16', '#06b6d4', '#f43f5e', '#a855f7', '#facc15', '#10b981'];
+const COLOR_NAMES = { '#ef4444': 'Red', '#f97316': 'Orange', '#eab308': 'Yellow', '#22c55e': 'Green', '#14b8a6': 'Teal', '#3b82f6': 'Blue',
+  '#8b5cf6': 'Violet', '#ec4899': 'Pink', '#84cc16': 'Lime', '#06b6d4': 'Cyan', '#f43f5e': 'Rose', '#a855f7': 'Purple', '#facc15': 'Gold', '#10b981': 'Emerald' };
 const MIN_HOLD = 0.1;       // seconds a formation block must last
 const DEFAULT_HOLD = 2;     // seconds
 const DEFAULT_TRANS = 2;    // seconds
@@ -916,16 +918,20 @@ function shapeIcon(shape, color, size = 18) {
   return `<svg class="shape-icon" width="${size}" height="${size}" viewBox="-1.15 -1.15 2.3 2.3" style="fill:${color}">${shapeMarkup(shape)}</svg>`;
 }
 
+let areaCache = null;
 function stageLayout() {
   const w = stageWrap.clientWidth, h = stageWrap.clientHeight;
   const S = project.stage;
-  const padX = 70, padTop = 74, padBottom = 64;
+  // the stage + off-stage wings + every spot in use; held still while something is being dragged
+  if (!areaCache || !state.drag) areaCache = StageRender.stageArea(project);
+  const A = areaCache;
+  const padX = 44, padTop = 66, padBottom = 60;
   const aw = Math.max(50, w - padX * 2), ah = Math.max(50, h - padTop - padBottom);
-  const scale = Math.min(aw / S.width, ah / S.depth);
+  const scale = Math.min(aw / (A.maxX - A.minX), ah / (A.maxY - A.minY));
   const flip = S.audience === 'top' ? -1 : 1;
   const cx = w / 2;
-  const cy = flip > 0 ? padTop + ah / 2 : padBottom + ah / 2;
-  return { w, h, scale, flip, cx, cy, W: S.width, D: S.depth };
+  const cy = (flip > 0 ? padTop : padBottom) + ah / 2 - flip * ((A.minY + A.maxY) / 2) * scale;
+  return { w, h, scale, flip, cx, cy, W: S.width, D: S.depth, A };
 }
 function toScreen(p) { return { x: L.cx + L.flip * p.x * L.scale, y: L.cy + L.flip * p.y * L.scale }; }
 function toStage(x, y) { return { x: (x - L.cx) / (L.flip * L.scale), y: (y - L.cy) / (L.flip * L.scale) }; }
@@ -942,8 +948,9 @@ function snapPoint(p) {
   };
 }
 function clampToArea(p) {
-  const mx = L.W / 2 + 60 / L.scale, my = L.D / 2 + 40 / L.scale;
-  return { x: clamp(p.x, -mx, mx), y: clamp(p.y, -my, my) };
+  // anywhere on screen (the view grows to take in new off-stage spots when you let go)
+  const a = toStage(4, 4), b = toStage(L.w - 4, L.h - 4);
+  return { x: clamp(p.x, Math.min(a.x, b.x), Math.max(a.x, b.x)), y: clamp(p.y, Math.min(a.y, b.y), Math.max(a.y, b.y)) };
 }
 
 function resizeCanvas(c) {
@@ -971,6 +978,25 @@ function rebuildGrid() {
   const tl = toScreen({ x: -S.width / 2, y: -S.depth / 2 });
   const br = toScreen({ x: S.width / 2, y: S.depth / 2 });
   const x0 = Math.min(tl.x, br.x), x1 = Math.max(tl.x, br.x), y0 = Math.min(tl.y, br.y), y1 = Math.max(tl.y, br.y);
+  // off-stage area: wings at the sides and behind, with the grid carried on so entrances and exits line up
+  const A = L.A, wa = toScreen({ x: A.minX, y: A.minY }), wb = toScreen({ x: A.maxX, y: A.maxY });
+  const X0 = Math.min(wa.x, wb.x), X1 = Math.max(wa.x, wb.x), Y0 = Math.min(wa.y, wb.y), Y1 = Math.max(wa.y, wb.y);
+  svgEl('rect', { x: X0, y: Y0, width: X1 - X0, height: Y1 - Y0, rx: 8, class: 'wing-floor' }, layerGrid);
+  {
+    const sub = S.subdivisions || 1;
+    let wm = '', wM = '';
+    const pxw = (v) => Math.round(v) + 0.5;
+    for (const g of StageRender.gridLines(A.minX, A.maxX, -S.width / 2, S.width / S.columns / sub, sub)) { const x = pxw(toScreen({ x: g.v, y: 0 }).x); if (g.major) wM += `M${x} ${Y0}V${Y1}`; else wm += `M${x} ${Y0}V${Y1}`; }
+    for (const g of StageRender.gridLines(A.minY, A.maxY, -S.depth / 2, S.depth / S.rows / sub, sub)) { const y = pxw(toScreen({ x: 0, y: g.v }).y); if (g.major) wM += `M${X0} ${y}H${X1}`; else wm += `M${X0} ${y}H${X1}`; }
+    if (wm) svgEl('path', { d: wm, class: 'wing-minor' }, layerGrid);
+    if (wM) svgEl('path', { d: wM, class: 'wing-major' }, layerGrid);
+    const fs = 10;
+    if (x0 - X0 > 40) {
+      const ty = (L.flip > 0 ? Y0 : Y1 - 18) + 13;
+      svgEl('text', { x: (X0 + x0) / 2, y: ty, class: 'wing-label', 'text-anchor': 'middle', 'font-size': fs }, layerGrid, 'WING');
+      svgEl('text', { x: (X1 + x1) / 2, y: ty, class: 'wing-label', 'text-anchor': 'middle', 'font-size': fs }, layerGrid, 'WING');
+    }
+  }
   svgEl('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 6, class: 'floor' }, layerGrid);
   const colW = (x1 - x0) / S.columns, rowH = (y1 - y0) / S.rows;
   let minor = '', major = '';
@@ -989,19 +1015,20 @@ function rebuildGrid() {
   svgEl('path', { d: `M${px(c.x)} ${y0}V${y1}M${x0} ${px(c.y)}H${x1}`, class: 'grid-center' }, layerGrid);
   svgEl('rect', { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 6, class: 'stage-border' }, layerGrid);
 
-  for (let i = 0; i <= S.columns; i++) {
-    const xs = -S.width / 2 + (i * S.width) / S.columns;
-    const p = toScreen({ x: xs, y: 0 });
-    svgEl('text', { x: p.x, y: L.flip > 0 ? y1 + 16 : y0 - 8, class: 'axis-label', 'text-anchor': 'middle' }, layerGrid, StageRender.axisLabel(project, 'x', xs));
+  const FY1 = Math.max(y1, Y1), FY0 = Math.min(y0, Y0), WX0 = Math.min(x0, X0);
+  for (const g of StageRender.gridLines(A.minX, A.maxX, -S.width / 2, S.width / S.columns, 1)) {
+    const p = toScreen({ x: g.v, y: 0 });
+    const off = Math.abs(g.v) > S.width / 2 + 1e-6;
+    svgEl('text', { x: p.x, y: L.flip > 0 ? FY1 + 16 : FY0 - 8, class: 'axis-label' + (off ? ' off' : ''), 'text-anchor': 'middle' }, layerGrid, StageRender.axisLabel(project, 'x', g.v));
   }
   for (let i = 0; i <= S.rows; i++) {
     const ys = -S.depth / 2 + (i * S.depth) / S.rows;
     const p = toScreen({ x: 0, y: ys });
-    svgEl('text', { x: x0 - 8, y: p.y + 4, class: 'axis-label', 'text-anchor': 'end' }, layerGrid, StageRender.axisLabel(project, 'y', ys));
+    svgEl('text', { x: WX0 - 8, y: p.y + 4, class: 'axis-label', 'text-anchor': 'end' }, layerGrid, StageRender.axisLabel(project, 'y', ys));
   }
-  const front = L.flip > 0 ? y1 : y0;
+  const front = L.flip > 0 ? FY1 : FY0;
   svgEl('text', { x: L.cx, y: L.flip > 0 ? front + 42 : front - 32, class: 'audience-label', 'text-anchor': 'middle' }, layerGrid, 'AUDIENCE');
-  svgEl('text', { x: L.cx, y: L.flip > 0 ? y0 - 12 : y1 + 22, class: 'upstage-label', 'text-anchor': 'middle' }, layerGrid,
+  svgEl('text', { x: L.cx, y: L.flip > 0 ? y0 - 6 : y1 + 16, class: 'upstage-label', 'text-anchor': 'middle' }, layerGrid,
     `UPSTAGE  ·  ${fmtNum(S.width)} × ${fmtNum(S.depth)} ${S.unit}`);
 }
 
@@ -1049,6 +1076,50 @@ function renderColorLegend() {
   el.classList.toggle('show', by !== 'own');
 }
 
+/**
+ * Names normally sit under each dancer. Where that would run into another dancer or name (a line of people
+ * waiting in the wings, a tight cluster), the name moves beside the dancer, on the side away from centre.
+ */
+function placeNameLabels(size) {
+  if (!state.showNames) return;
+  const items = [];
+  for (const d of project.dancers) {
+    const rec = dancerEls.get(d.id);
+    if (!rec) continue;
+    const p = toScreen(dancerPos(d.id, state.time));
+    const w = Math.min(160, d.name.length * 6.6 + 14), h = 18;
+    items.push({ rec, x: p.x, y: p.y, w, h, keep: state.selected.has(d.id) || state.hover === d.id });
+    rec.el.title = d.name;
+  }
+  const r = size / 2;
+  const hitsToken = (bx0, by0, bx1, by1, self) => items.some((o) => o !== self && o.x + r > bx0 && o.x - r < bx1 && o.y + r > by0 && o.y - r < by1);
+  const placed = [];
+  const hitsLabel = (b) => placed.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]);
+  // left to right, top to bottom, so the result doesn't flicker
+  items.sort((a, b) => (b.keep - a.keep) || a.y - b.y || a.x - b.x);
+  const overlapX = (b) => Math.max(0, ...placed.filter((q) => b[1] < q[3] && b[3] > q[1]).map((q) => Math.min(b[2], q[2]) - Math.max(b[0], q[0])));
+  const clear = (b) => b[0] >= 2 && b[2] <= L.w - 2 && !hitsToken(...b, it0) && overlapX(b) < 10;
+  let it0 = null;
+  for (const it of items) {
+    it0 = it;
+    const below = [it.x - it.w / 2, it.y + r + 4, it.x + it.w / 2, it.y + r + 4 + it.h];
+    let side = '', box = below;
+    // a name only moves beside its dancer when it would sit on another dancer or mostly cover another name
+    if (!clear(below)) {
+      const sideBox = (dir) => dir === 'right' ? [it.x + r + 4, it.y - it.h / 2, it.x + r + 4 + it.w, it.y + it.h / 2] : [it.x - r - 4 - it.w, it.y - it.h / 2, it.x - r - 4, it.y + it.h / 2];
+      const out = it.x >= L.cx ? 'right' : 'left', other = out === 'right' ? 'left' : 'right';
+      if (clear(sideBox(out))) side = out; else if (clear(sideBox(other))) side = other;
+      if (side) box = sideBox(side);
+    }
+    // nowhere tidy to put it (a tight crowd in a small view): hide it unless the dancer is selected or hovered
+    const hide = !side && !clear(below) && !it.keep;
+    it.rec.el.classList.toggle('lbl-hide', hide);
+    if (hide) continue;
+    placed.push(box);
+    it.rec.el.classList.toggle('lbl-right', side === 'right');
+    it.rec.el.classList.toggle('lbl-left', side === 'left');
+  }
+}
 function ensureDancerEl(d) {
   let rec = dancerEls.get(d.id);
   if (!rec) {
@@ -1064,7 +1135,7 @@ function ensureDancerEl(d) {
 
 function drawStage() {
   L = stageLayout();
-  const key = JSON.stringify([L.w, L.h, project.stage]);
+  const key = JSON.stringify([L.w, L.h, project.stage, L.A]);
   if (key !== gridKey) { gridKey = key; rebuildGrid(); }
 
   const fs = formations();
@@ -1143,6 +1214,7 @@ function drawStage() {
     rec.el.classList.toggle('no-name', !state.showNames);
   }
   for (const [id, rec] of dancerEls) if (!live.has(id)) { rec.el.remove(); dancerEls.delete(id); }
+  placeNameLabels(size);
 
   // ----- overlay: curve handles + marquee (SVG) -----
   layerOverlay.innerHTML = '';
@@ -1275,9 +1347,11 @@ function drawRotateOverlay() {
     return;
   }
   // grab handle straight above the group (always available when 2+ dancers are selected)
-  const hx = cs.x, hy = Math.max(14, cs.y - r - 18);
-  svgEl('line', { x1: cs.x, y1: cs.y - r + 4, x2: hx, y2: hy + 8, class: 'rotate-stem' }, layerOverlay);
+  const above = cs.y - r - 18 >= 56;
+  const hx = clamp(cs.x, 20, L.w - 20), hy = above ? cs.y - r - 18 : Math.min(L.h - 20, cs.y + r + 18);
+  svgEl('line', { x1: cs.x, y1: above ? cs.y - r + 4 : cs.y + r - 4, x2: hx, y2: above ? hy + 8 : hy - 8, class: 'rotate-stem' }, layerOverlay);
   const g = svgEl('g', { class: 'rotate-handle', transform: `translate(${hx} ${hy})` }, layerOverlay);
+  svgEl('title', {}, g, 'Drag to rotate the selected group (snaps to 15°, Shift = any angle)');
   svgEl('circle', { r: 11 }, g);
   svgEl('path', { d: 'M5.5 0A5.5 5.5 0 1 1 3.9 -3.9M5.5 -4.5V0H1', class: 'rotate-handle-ic' }, g);
   if (!state.rotateMode) svgEl('circle', { cx: cs.x, cy: cs.y, r: 3, class: 'rotate-dot' }, layerOverlay);
@@ -1370,7 +1444,14 @@ function showMirrorChip(pairs, done) {
     ? `<span>Mirrored for <b></b></span><button data-m="undo">Undo</button><button data-m="settings" title="Change in Arrange → Mirror partners">Settings</button>`
     : `<span>Mirror this for <b></b>?</span><button data-m="yes" class="on" title="Or press Tab">Mirror <kbd>Tab</kbd></button><button data-m="always">Always</button><button data-m="no" title="Don’t ask again (change in Arrange)">✕</button>`;
   c.querySelector('b').textContent = who;
-  c.title = pairs.map(([a, b]) => `${name(a)} ↔ ${name(b)}`).join('\n');
+  c.classList.remove('explain');
+  if (!localStorage.getItem('sf.mirrorExplained')) {
+    localStorage.setItem('sf.mirrorExplained', '1');
+    c.insertAdjacentHTML('afterbegin', '<span class="mir-explain"></span>');
+    c.classList.add('explain');
+    c.querySelector('.mir-explain').textContent = `${pairs.length === 1 ? `${name(pairs[0][0])} and ${name(pairs[0][1])} are mirror partners` : 'These dancers have mirror partners'} (same depth, opposite sides of centre). `;
+  }
+  c.title = `Mirror partners stand at the same depth on opposite sides of centre. Set in Arrange → Mirror partners.\n${pairs.map(([a, b]) => `${name(a)} ↔ ${name(b)}`).join('\n')}`;
   c.onclick = (e) => {
     const m = e.target.dataset.m; if (!m) return;
     const pm = pendingMirror;
@@ -1661,6 +1742,7 @@ function renderChoreoTrack() {
         { label: 'Go to its start', action: () => { setTime(c.start + 0.01); followPlayhead(true); } },
         { label: `Select its ${names.length} dancer${names.length === 1 ? '' : 's'}`, action: () => { state.selected = new Set(c.dancerIds); selectionChanged(); } },
         { label: 'Change who does it or mirror it…', action: () => { setTime(Math.max(state.time, c.start + 0.01)); showProps('choreo'); } },
+        { label: 'Rename the move clip…', disabled: !clip, action: () => askText('Rename move clip', clip.name, { ok: 'Rename' }).then((v) => { if (v && v.trim()) { clip.name = v.trim(); markDirty(); renderChoreoTrack(); if (window.StageChoreo) window.StageChoreo.render(); } }) },
         { label: 'Show in the Choreo tab', action: () => setLeftTab('choreo') },
         { sep: true },
         { label: 'Remove from the timeline', key: 'Delete', danger: true, action: () => removeChoreo(c.id) }
@@ -2311,6 +2393,12 @@ function renderFormationProps() {
     g.appendChild(numField('Hold length', f.end - f.start, (v) => mutate(() => setFormationEnd(i, f.start + Math.max(MIN_HOLD, v))), { step: '0.01', min: 0 }));
   }
   el.appendChild(g);
+  if (i < fs.length - 1) {
+    const rn = document.createElement('div'); rn.className = 'muted small'; rn.style.marginTop = '4px';
+    rn.textContent = state.ripple ? 'Push later formations is on: changing the hold moves every later formation too.'
+      : 'Later formations stay put, so the move into the next one gets longer or shorter. To move them too, turn on “Push later formations” on the timeline bar.';
+    el.appendChild(rn);
+  }
   if (useCounts()) {
     const t = document.createElement('div'); t.className = 'muted small';
     t.textContent = `Exact times: ${prev ? `moves ${fmtTime(prev.end)} → ` : ''}arrives ${fmtTime(f.start)}, ends ${fmtTime(f.end)}`;
@@ -2373,7 +2461,7 @@ function renderLayers(el, f, fi) {
     sw.appendChild(none);
     for (const c of PALETTE.slice(0, 8)) {
       const b = document.createElement('button'); b.className = 'sw' + (L.color && L.color.toLowerCase() === c.toLowerCase() ? ' on' : '');
-      b.style.background = c; b.title = c; b.addEventListener('click', () => mutate(() => { L.color = c; }));
+      b.style.background = c; b.title = COLOR_NAMES[c] || c; b.addEventListener('click', () => mutate(() => { L.color = c; }));
       sw.appendChild(b);
     }
     const ci = document.createElement('input'); ci.type = 'color'; ci.value = L.color || '#ffffff'; ci.title = 'Custom colour';
@@ -2454,7 +2542,7 @@ function renderDancerAppearance() {
     const b = document.createElement('button');
     b.className = 'color-swatch' + (commonColor === c ? ' on' : '');
     b.style.setProperty('--c', c);
-    b.title = c;
+    b.title = COLOR_NAMES[c] || c;
     b.disabled = !n;
     b.addEventListener('click', () => setSelectedProp('color', c));
     sw.appendChild(b);
@@ -2648,6 +2736,9 @@ function syncStageInputs() {
   const g = gridStep();
   $('#gridInfo').textContent = `Each small square is ${fmtNum(g.x)} × ${fmtNum(g.y)} ${S.unit}`;
   $('#stCallout').value = S.callout || 'markers';
+  const wg = S.wings == null ? 2 : S.wings;
+  $('#stWings').value = wg;
+  $('#wingInfo').textContent = wg ? `${wg} marker${wg === 1 ? '' : 's'} (${fmtNum(wg * S.width / S.columns)} ${S.unit}) of grid past each side, plus one marker behind. Dancers you place further out widen the view automatically.` : 'Only the stage is shown (plus any dancer placed off it).';
   $('#calloutInfo').textContent = (S.callout || 'markers') === 'markers'
     ? `1 marker = ${fmtNum(S.width / S.columns)} ${S.unit} across, ${fmtNum(S.depth / S.rows)} ${S.unit} deep. "2 markers right of center · 1 marker from the front" is written (+2, 1).`
     : `Spots are written as ${S.unit} from center and from the front, e.g. (+4, 6).`;
@@ -2718,6 +2809,7 @@ bindStageInput('#stCols', 'columns', { int: true, min: 1, max: 64 });
 bindStageInput('#stRows', 'rows', { int: true, min: 1, max: 64 });
 bindStageInput('#stSub', 'subdivisions', { int: true, min: 1, max: 16 });
 bindStageInput('#stCallout', 'callout');
+bindStageInput('#stWings', 'wings', { int: true, min: 0, max: 8 });
 for (const b of document.querySelectorAll('[data-step]')) {
   b.addEventListener('click', () => {
     const input = $(b.dataset.target);

@@ -37,23 +37,63 @@
    * @param opts   { theme:'dark'|'light', showNames, highlight:Set|null, title, subtitle, numbers:boolean,
    *                 from:{id:{x,y}} (ghost + arrows), pad }
    */
+  /**
+   * The area shown around the stage: the stage, plus off-stage wings (stage.wings markers at each side and one marker
+   * behind), grown to take in every spot any dancer uses. Left and right stay symmetric so centre stays centred.
+   */
+  function stageArea(project) {
+    const S = project.stage, mw = S.width / (S.columns || 1), md = S.depth / (S.rows || 1);
+    const wing = S.wings == null ? 2 : Math.max(0, +S.wings || 0);
+    let minX = -S.width / 2 - wing * mw, maxX = S.width / 2 + wing * mw;
+    let minY = -S.depth / 2 - (wing > 0 ? Math.min(1, wing) * md : 0), maxY = S.depth / 2;
+    const m = Math.max(mw, md) * 0.45;
+    for (const f of project.formations || []) {
+      for (const id in f.positions) {
+        const p = f.positions[id];
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        minX = Math.min(minX, p.x - m); maxX = Math.max(maxX, p.x + m); minY = Math.min(minY, p.y - m); maxY = Math.max(maxY, p.y + m);
+      }
+    }
+    const hx = Math.max(-minX, maxX);
+    return { minX: -hx, maxX: hx, minY, maxY, wing };
+  }
+  /** Grid line positions (stage units) continuing the stage's own grid across [a, b]; major = on a marker line. */
+  function gridLines(a, b, edge, step, sub) {
+    const out = [];
+    const k0 = Math.ceil((a - edge) / step - 1e-6), k1 = Math.floor((b - edge) / step + 1e-6);
+    for (let k = k0; k <= k1; k++) out.push({ v: edge + k * step, major: ((k % sub) + sub) % sub === 0 });
+    return out;
+  }
+
   function drawStage(ctx, w, h, project, pos, opts = {}) {
     const S = project.stage;
     const light = opts.theme === 'light';
     const C = light
-      ? { bg: '#ffffff', floor: '#f4f6fa', minor: 'rgba(0,0,0,.06)', major: 'rgba(0,0,0,.18)', center: 'rgba(11,87,208,.6)', border: '#5f6368', label: '#5f6368', aud: '#0b57d0', text: '#1f1f1f', nameBg: 'rgba(255,255,255,.92)' }
-      : { bg: '#1b1c1e', floor: '#25272a', minor: 'rgba(255,255,255,.045)', major: 'rgba(255,255,255,.14)', center: 'rgba(168,199,250,.55)', border: 'rgba(255,255,255,.35)', label: '#9aa0a6', aud: '#a8c7fa', text: '#e3e3e3', nameBg: 'rgba(32,33,36,.88)' };
+      ? { bg: '#ffffff', wing: '#fafbfc', floor: '#f4f6fa', minor: 'rgba(0,0,0,.06)', major: 'rgba(0,0,0,.18)', center: 'rgba(11,87,208,.6)', border: '#5f6368', label: '#5f6368', aud: '#0b57d0', text: '#1f1f1f', nameBg: 'rgba(255,255,255,.92)' }
+      : { bg: '#1b1c1e', wing: '#202124', floor: '#25272a', minor: 'rgba(255,255,255,.045)', major: 'rgba(255,255,255,.14)', center: 'rgba(168,199,250,.55)', border: 'rgba(255,255,255,.35)', label: '#9aa0a6', aud: '#a8c7fa', text: '#e3e3e3', nameBg: 'rgba(32,33,36,.88)' };
     const compact = !!opts.compact;
     const top = compact ? 6 : opts.title ? 56 : 30;
     const padX = compact ? 6 : (opts.pad ?? 56), padBottom = compact ? 6 : 54;
     const aw = Math.max(20, w - padX * 2), ah = Math.max(20, h - top - padBottom);
-    const scale = Math.min(aw / S.width, ah / S.depth);
+    const A = opts.stageOnly ? { minX: -S.width / 2, maxX: S.width / 2, minY: -S.depth / 2, maxY: S.depth / 2 } : stageArea(project);
+    const scale = Math.min(aw / (A.maxX - A.minX), ah / (A.maxY - A.minY));
     const flip = S.audience === 'top' ? -1 : 1;
-    const cx = w / 2, cy = top + ah / 2;
+    const cx = w / 2, cy = top + ah / 2 - flip * ((A.minY + A.maxY) / 2) * scale;
     const P = (p) => ({ x: cx + flip * p.x * scale, y: cy + flip * p.y * scale });
 
     ctx.save();
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, w, h);
+    // off-stage area (wings) with the grid carried on, lighter
+    const wa = P({ x: A.minX, y: A.minY }), wb = P({ x: A.maxX, y: A.maxY });
+    const X0 = Math.min(wa.x, wb.x), X1 = Math.max(wa.x, wb.x), Y0 = Math.min(wa.y, wb.y), Y1 = Math.max(wa.y, wb.y);
+    if (!opts.stageOnly) {
+      ctx.fillStyle = C.wing; ctx.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
+      ctx.strokeStyle = C.minor; ctx.lineWidth = 1; ctx.beginPath();
+      const sub = S.subdivisions || 1;
+      for (const g of gridLines(A.minX, A.maxX, -S.width / 2, S.width / S.columns / sub, sub)) { const x = Math.round(P({ x: g.v, y: 0 }).x) + 0.5; ctx.moveTo(x, Y0); ctx.lineTo(x, Y1); }
+      for (const g of gridLines(A.minY, A.maxY, -S.depth / 2, S.depth / S.rows / sub, sub)) { const y = Math.round(P({ x: 0, y: g.v }).y) + 0.5; ctx.moveTo(X0, y); ctx.lineTo(X1, y); }
+      ctx.stroke();
+    }
     const a = P({ x: -S.width / 2, y: -S.depth / 2 }), b = P({ x: S.width / 2, y: S.depth / 2 });
     const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
     ctx.fillStyle = C.floor; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
@@ -83,16 +123,16 @@
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
     for (let i = 0; i <= S.columns; i++) {
       const xs = -S.width / 2 + (i * S.width) / S.columns;
-      ctx.fillText(axisLabel(project, 'x', xs), P({ x: xs, y: 0 }).x, flip > 0 ? y1 + 5 : y0 - 5 - fontPx);
+      ctx.fillText(axisLabel(project, 'x', xs), P({ x: xs, y: 0 }).x, flip > 0 ? Math.max(y1, Y1) + 5 : Math.min(y0, Y0) - 5 - fontPx);
     }
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     for (let i = 0; i <= S.rows; i++) {
       const ys = -S.depth / 2 + (i * S.depth) / S.rows;
-      ctx.fillText(axisLabel(project, 'y', ys), x0 - 6, P({ x: 0, y: ys }).y);
+      ctx.fillText(axisLabel(project, 'y', ys), X0 - 6, P({ x: 0, y: ys }).y);
     }
     ctx.textAlign = 'center';
     ctx.fillStyle = C.aud; ctx.font = `600 ${fontPx + 1}px Segoe UI, system-ui, sans-serif`;
-    ctx.fillText('A U D I E N C E', cx, flip > 0 ? y1 + 30 : y0 - 30);
+    ctx.fillText('A U D I E N C E', cx, flip > 0 ? Math.max(y1, Y1) + 30 : Math.min(y0, Y0) - 30);
     } else {
       // audience edge marker
       ctx.fillStyle = C.aud; ctx.fillRect(x0, flip > 0 ? y1 + 1 : y0 - 3, x1 - x0, 2);
@@ -209,5 +249,5 @@
     return axis === 'x' ? fmt(Math.abs(v)) : fmt(Math.abs(v));
   }
 
-  window.StageRender = { drawStage, lookOf, callout, axisLabel, markerNum, initials, shapePath };
+  window.StageRender = { drawStage, stageArea, gridLines, lookOf, callout, axisLabel, markerNum, initials, shapePath };
 })();

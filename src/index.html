@@ -157,6 +157,14 @@
           <div id="calloutInfo" class="muted small"></div>
         </div>
         <div class="card">
+          <div class="card-title">Off stage (wings)</div>
+          <div class="div-row" title="How far the grid carries on past each side of the stage (and one marker behind it), so you can place dancers waiting in the wings and plan entrances and exits. 0 = stage only.">
+            <span>Space past each side</span>
+            <div class="stepper"><button data-step="-1" data-target="#stWings">−</button><input type="number" id="stWings" min="0" max="8" step="1" /><button data-step="1" data-target="#stWings">+</button></div>
+          </div>
+          <div id="wingInfo" class="muted small"></div>
+        </div>
+        <div class="card">
           <div class="card-title">Movement</div>
           <label class="field"><span>How dancers travel between formations</span>
             <select id="optEasing"><option value="smooth">Smooth (ease in &amp; out)</option><option value="linear">Linear (constant speed)</option></select></label>

@@ -537,7 +537,8 @@ function render() {
     row.innerHTML = `<img class="thumb" alt=""><div class="meta"><b></b><span class="muted small"></span></div><div class="actions"></div>`;
     row.querySelector('img').src = clip.thumb || '';
     row.querySelector('b').textContent = clip.name;
-    row.querySelector('.meta span').textContent = `${api.fmtNum(clip.duration, 1)}s · ${clip.frames.length} frames`;
+    row.querySelector('b').title = `${clip.name} — click the pencil to rename`;
+    row.querySelector('.meta span').textContent = `${api.fmtNum(clip.duration, 1)} s · ${clip.frames.length} fr`;
     const acts = row.querySelector('.actions');
     acts.append(
       api.btn(`${api.ICONS.plus}`, () => placeClip(clip), { html: true, cls: 'icon-btn sm', title: 'Place on the selected dancers at the playhead' }),
@@ -558,7 +559,8 @@ function render() {
     row.className = 'assign-item' + (S.selectedChoreo === a.id ? ' sel' : '');
     row.innerHTML = '<div class="meta"><b></b><div class="muted"></div></div>';
     row.querySelector('b').textContent = clip ? clip.name : 'Missing clip';
-    row.querySelector('.muted').textContent = `${api.fmtTime(a.start)} – ${api.fmtTime(a.start + a.duration)} · ${names.join(', ') || 'nobody'}`;
+    row.querySelector('.muted').textContent = `${api.fmtTime(a.start)} – ${api.fmtTime(a.start + a.duration)} · ${names.length === api.project.dancers.length && names.length > 3 ? `everyone (${names.length})` : names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ') || 'nobody'}`;
+    row.title = names.join(', ');
     const mirror = document.createElement('label');
     mirror.className = 'switch small'; mirror.title = 'Mirror (swap left and right)';
     mirror.innerHTML = '<input type="checkbox"><i></i>';
