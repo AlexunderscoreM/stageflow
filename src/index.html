@@ -359,7 +359,10 @@
       </div>
       <div id="videoOptions" class="hidden">
         <div class="grid3">
-          <label class="field"><span>View</span><select id="vidView"><option value="2d">2D stage</option><option value="3d">3D audience view</option></select></label>
+          <label class="field"><span>View</span><select id="vidView">
+            <optgroup label="2D stage"><option value="2d">Audience view (audience at the bottom)</option><option value="2d-dancer">Dancers’ view (from the stage)</option></optgroup>
+            <optgroup label="3D"><option value="3d-audience">Audience</option><option value="3d-judges">Judges</option><option value="3d-top">Top (bird’s-eye)</option><option value="3d-side">Side</option><option value="3d-saved">★ My saved view</option><option value="3d-current">Camera as it is now</option></optgroup>
+          </select></label>
           <label class="field"><span>Size</span><select id="vidSize"><option value="1280x720">1280 × 720</option><option value="1920x1080">1920 × 1080</option></select></label>
           <label class="field"><span>Range</span><select id="vidRange"><option value="all">Whole segment</option><option value="formation">Current formation only</option></select></label>
         </div>

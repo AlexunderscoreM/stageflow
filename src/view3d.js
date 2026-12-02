@@ -114,8 +114,9 @@ function buildStage() {
 
   // wings (side masking)
   for (const sx of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.35, curtH), new THREE.MeshStandardMaterial({ color: 0x1c1a24, roughness: 1, side: THREE.DoubleSide }));
-    leg.rotation.y = Math.PI / 2;
+    // one-sided, facing the stage: seen from the audience and the stage, but see-through from a side camera
+    const leg = new THREE.Mesh(new THREE.PlaneGeometry(D * 0.35, curtH), new THREE.MeshStandardMaterial({ color: 0x1c1a24, roughness: 1, side: THREE.FrontSide }));
+    leg.rotation.y = -sx * Math.PI / 2;
     leg.position.set(sx * (W / 2 + 0.8 * U), curtH / 2, -D * 0.15);
     world.add(leg);
   }
@@ -681,18 +682,23 @@ function ensureStage() {
 }
 
 /** Off-screen renderer used by video export (audience camera at the export size). */
-function createRecorder(w, h) {
+/** Off-screen renderer for video export. view: audience | judges | top | side | saved | current */
+function createRecorder(w, h, view = 'audience') {
   const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   r.setPixelRatio(1);
   r.setSize(w, h, false);
   r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
   r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
   ensureStage();
-  const cam = new THREE.PerspectiveCamera(42, w / h, 0.1, 2000);
+  const cam = new THREE.PerspectiveCamera(camera.fov, w / h, 0.1, 2000);
   const saved = camera.aspect;
-  camera.aspect = w / h;
-  const v = presets().audience;
+  camera.aspect = w / h;   // presets fit the stage to the video's shape
+  const P = presets();
   camera.aspect = saved;
+  let v;
+  if (view === 'current') v = { pos: camera.position.toArray(), target: controls.target.toArray() };
+  else if (view === 'saved') v = api.project.settings.view3d || P.audience;
+  else v = P[view] || P.audience;
   cam.position.set(...v.pos);
   cam.lookAt(new THREE.Vector3(...v.target));
   return {

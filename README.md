@@ -130,7 +130,11 @@ Spots everywhere in StageFlow (properties panel, PDF, teach mode, phone viewer) 
 For example, **(−2, 1½)** reads "2 markers left of center · 1½ markers from the front". Switch *Stage → Call out spots in* to **Distance** for feet or meters, e.g. (−4, 6) = 4 ft left of center, 6 ft from the front.
 
 ### Export (Export button or Ctrl + E)
-- **Video:** plays the segment in real time with its music and records it as MP4 (or WebM), from the 2D stage or the 3D audience camera, at 720p or 1080p. You can record the whole segment or only the current formation.
+- **Video:** plays the segment in real time with its music and records it as MP4 (or WebM), at 720p or 1080p, for the whole segment or only the current formation. Choose the **view**:
+  - **2D stage:** the audience's view (audience at the bottom), or the dancers' view (from the stage, turned round).
+  - **3D:** Audience, Judges, Top (bird's-eye), Side, your **★ saved view**, or the camera exactly as it is in the 3D view right now.
+
+  Your last choice is remembered.
 - **PDF:** one landscape page per formation with the final positions and a call-out table for every dancer (e.g. *SR 4 · DS 2 — 4 ft Stage Right, 2 ft Downstage*).
 - **Teach mode:** a separate window that steps through the formations.
   - Each dancer's spot is shown as a large call-out, with where they come from.

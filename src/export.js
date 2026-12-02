@@ -25,7 +25,16 @@
   for (const b of document.querySelectorAll('[data-export]')) {
     b.addEventListener('click', () => {
       const kind = b.dataset.export;
-      if (kind === 'video') { $('.export-options').classList.add('hidden'); $('#videoOptions').classList.remove('hidden'); }
+      if (kind === 'video') {
+        $('.export-options').classList.add('hidden'); $('#videoOptions').classList.remove('hidden');
+        const sel = $('#vidView'), hasSaved = !!(api.project.settings && api.project.settings.view3d);
+        sel.querySelector('option[value="3d-saved"]').disabled = !hasSaved;
+        sel.querySelector('option[value="3d-saved"]').textContent = hasSaved ? '★ My saved view' : '★ My saved view (save one in the 3D view first)';
+        let last = localStorage.getItem('sf.vidView') || '2d';
+        if (last === '3d') last = '3d-audience';
+        if (last === '3d-saved' && !hasSaved) last = '3d-audience';
+        if (sel.querySelector(`option[value="${last}"]`)) sel.value = last;
+      }
       else if (kind === 'pdf') { close(); exportPdf(); }
       else if (kind === 'teach') { close(); openTeach(); }
       else if (kind === 'png') { close(); setTimeout(() => api.exportPng(), 150); }
@@ -188,7 +197,8 @@
     const mime = pickMime();
     if (!mime) { alert('Video recording is not supported here.'); return; }
     const [W, H] = $('#vidSize').value.split('x').map(Number);
-    const view = $('#vidView').value;
+    const view = $('#vidView').value;   // 2d | 2d-dancer | 3d-audience | 3d-judges | 3d-top | 3d-side | 3d-saved | 3d-current
+    localStorage.setItem('sf.vidView', view);
     const p = api.project, fs = p.formations;
     let t0 = 0, t1 = fs[fs.length - 1].end + 1;
     if ($('#vidRange').value === 'formation') {
@@ -200,10 +210,12 @@
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
     let rec3d = null;
-    if (view === '3d') {
+    if (view.startsWith('3d')) {
       if (!api.view3d) { alert('The 3D view is still loading — try again in a moment.'); return; }
-      rec3d = api.view3d.createRecorder(W, H);
+      rec3d = api.view3d.createRecorder(W, H, view.slice(3) || 'audience');
     }
+    // 2D from the dancers' side: the stage turned round, audience at the top
+    const p2d = view === '2d-dancer' ? { ...p, stage: { ...p.stage, audience: p.stage.audience === 'top' ? 'bottom' : 'top' } } : p;
 
     // Audio: decode the segment's music and feed it into the recording (not played aloud).
     const actx = new AudioContext();
@@ -245,7 +257,7 @@
         ctx.fillText(`${p.name} — ${label}`, 18 * (W / 1280), 22 * (W / 1280));
         ctx.textAlign = 'right'; ctx.fillText(api.fmtTime(t), W - 18 * (W / 1280), 22 * (W / 1280));
       } else {
-        StageRender.drawStage(ctx, W, H, p, positionsAt(t), { theme: 'dark', showNames: api.state.showNames, title: `${p.name} — ${label}`, subtitle: api.fmtTime(t), formation: fs[fi] });
+        StageRender.drawStage(ctx, W, H, p2d, positionsAt(t), { theme: 'dark', showNames: api.state.showNames, title: `${p.name} — ${label}`, subtitle: api.fmtTime(t), formation: fs[fi] });
       }
     };
 
