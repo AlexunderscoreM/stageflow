@@ -383,8 +383,10 @@ function activeChoreo(id, t) {
     if (t >= a.start && t < a.start + a.duration && a.dancerIds.includes(id)) {
       const clip = api.clipById(a.clipId);
       if (!clip || !clip.frames || !clip.frames.length) continue;
-      const mirror = api.choreoMirror ? api.choreoMirror(a, id) : a.mirror;
-      return { a: mirror === a.mirror ? a : { ...a, mirror }, clip, fade };
+      // mirrored at this moment? (a mirrored stretch can flip it for part of the clip, blending at its edges)
+      const amt = api.choreoMirrorAt ? api.choreoMirrorAt(a, id, t) : (api.choreoMirror ? (api.choreoMirror(a, id) ? 1 : 0) : (a.mirror ? 1 : 0));
+      const mirror = amt >= 0.5;
+      return { a: mirror === !!a.mirror ? a : { ...a, mirror }, clip, fade, mix: amt > 0.001 && amt < 0.999 ? amt : null };
     }
   }
   return null;
@@ -431,6 +433,19 @@ function framePoints({ a, clip }, t) {
   return { p: pts, lift, hands, head };
 }
 const handPts = [0, 1].map(() => Array.from({ length: 21 }, () => new THREE.Vector3()));
+/** Like framePoints, but part-way through a switch between normal and mirrored the body is blended. */
+const ptsOther = Array.from({ length: 33 }, () => new THREE.Vector3());
+function framePointsMixed(active, t) {
+  if (active.mix == null) return framePoints(active, t);
+  const amt = active.mix;   // 0 = as recorded, 1 = mirrored
+  const other = framePoints({ ...active, a: { ...active.a, mirror: !active.a.mirror } }, t);
+  for (let i = 0; i < 33; i++) ptsOther[i].copy(other.p[i]);
+  const liftO = other.lift;
+  const main = framePoints(active, t);   // the side it is mostly on (keeps its hands and head)
+  const w = active.a.mirror ? 1 - amt : amt;   // weight of the other side
+  for (let i = 0; i < 33; i++) main.p[i].lerp(ptsOther[i], w);
+  return { ...main, lift: main.lift * (1 - w) + liftO * w };
+}
 
 function basis(xAxis, upAxis) {
   const x = xAxis.clone().normalize();
@@ -462,7 +477,7 @@ function alignBasis(bone, xFrom, upFrom, xTo, upTo, w) {
 
 function applyChoreo(rec, active, t) {
   const { a } = active;
-  const { p: L, lift, hands, head } = framePoints(active, t);
+  const { p: L, lift, hands, head } = framePointsMixed(active, t);
   const B = rec.B;
   const w = Math.max(0, Math.min(1, (t - a.start) / 0.25, (a.start + a.duration - t) / 0.25)) * (active.fade ?? 1);
   const toWorld = wquat(rec.body);              // facing (yaw) of this dancer

@@ -722,3 +722,15 @@ body.has-drafts #tlContent { height: 198px; }
 #audioCard.drop-on, .row-wave.drop-on { outline: 2px dashed var(--primary); outline-offset: -4px; }
 
 #mirrorChip kbd { font: inherit; font-size: 10px; opacity: .75; margin-left: 4px; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; }
+
+/* mirror for a stretch */
+.mir-box { margin-top: 4px; }
+.mir-row { display: flex; gap: 8px; }
+.mir-time { flex: 1; display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.mir-time input { width: 100%; min-width: 0; }
+.mir-list { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
+.mir-item { display: flex; align-items: center; border-radius: 8px; background: rgba(197,138,249,.12); }
+.mir-item .go { flex: 1; text-align: left; padding: 4px 8px; font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mir-item .x { padding: 4px 8px; color: var(--muted); }
+.tl-clip { overflow: hidden; }
+.tl-clip .mir-stripe { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(197,138,249,.55) 0 4px, rgba(197,138,249,.2) 4px 8px); pointer-events: none; }

@@ -166,7 +166,9 @@ function normalizeProject(p) {
     choreo: Array.isArray(p.choreo) ? p.choreo.filter((c) => c && c.clipId).map((c) => ({
       id: String(c.id || uid()), clipId: String(c.clipId), dancerIds: Array.isArray(c.dancerIds) ? c.dancerIds.map(String) : [],
       start: Math.max(0, Number(c.start) || 0), duration: Math.max(0.1, Number(c.duration) || 1), offset: Math.max(0, Number(c.offset) || 0), mirror: !!c.mirror,
-      mirrorFor: c.mirrorFor && typeof c.mirrorFor === 'object' ? Object.fromEntries(Object.entries(c.mirrorFor).map(([k, v]) => [String(k), !!v])) : {}
+      mirrorFor: c.mirrorFor && typeof c.mirrorFor === 'object' ? Object.fromEntries(Object.entries(c.mirrorFor).map(([k, v]) => [String(k), !!v])) : {},
+      mirrorRanges: Array.isArray(c.mirrorRanges) ? c.mirrorRanges.filter((r) => r && Array.isArray(r.ids) && Number(r.end) > Number(r.start))
+        .map((r) => ({ id: String(r.id || uid()), ids: r.ids.map(String), start: Number(r.start), end: Number(r.end) })) : []
     })) : [],
     audio: null
   };
@@ -1627,6 +1629,12 @@ function renderChoreoTrack() {
     b.title = `${clip ? clip.name : 'Missing clip'}\n${fmtTime(c.start)} – ${fmtTime(c.start + c.duration)}\nOn: ${names.join(', ') || 'nobody'}\nDrag to move · drag the right edge to trim · Delete to remove`;
     b.innerHTML = '<span class="lbl"></span><div class="h r"></div>';
     b.querySelector('.lbl').textContent = `${clip ? clip.name : 'Missing clip'} · ${names.length} dancer${names.length === 1 ? '' : 's'}`;
+    for (const r of c.mirrorRanges || []) {
+      const m = document.createElement('div'); m.className = 'mir-stripe';
+      m.style.left = `${(r.start - c.start) * pps}px`; m.style.width = `${Math.max(2, (r.end - r.start) * pps)}px`;
+      m.title = `Mirrored ${fmtT(r.start)} – ${fmtT(r.end)}: ${r.ids.map((id) => (project.dancers.find((d) => d.id === id) || {}).name).filter(Boolean).join(', ')}`;
+      b.appendChild(m);
+    }
     b.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       e.stopPropagation();
@@ -1669,6 +1677,19 @@ function isOffStage(id, t = state.time) { return stageInset(id, t) < -offStageMa
 function onStageWeight(id, t = state.time) { const m = offStageMargin(); return clamp((stageInset(id, t) + m) / m, 0, 1); }
 /** Is this dancer mirrored in this placement? (each dancer can differ from the placement's default) */
 function choreoMirror(a, id) { return a.mirrorFor && id in a.mirrorFor ? !!a.mirrorFor[id] : !!a.mirror; }
+/** How mirrored a dancer's move is at time t (0 = as recorded, 1 = mirrored). Mirrored stretches flip the
+    dancer's usual choice for that stretch only; the switch blends over a fifth of a second so it doesn't snap. */
+const MIRROR_BLEND = 0.2;
+function choreoMirrorAt(a, id, t) {
+  const base = choreoMirror(a, id) ? 1 : 0;
+  let flip = 0;
+  for (const r of a.mirrorRanges || []) {
+    if (!r.ids.includes(id)) continue;
+    const k = Math.min(Math.max((t - r.start) / MIRROR_BLEND + 0.5, 0), 1) * Math.min(Math.max((r.end - t) / MIRROR_BLEND + 0.5, 0), 1);
+    flip = Math.max(flip, k);
+  }
+  return base ? 1 - flip : flip;
+}
 /** The placement (move clip on the timeline) a dancer performs at time t, or null. */
 function choreoAt(id, t = state.time) {
   return project.choreo.find((a) => t >= a.start && t < a.start + a.duration && a.dancerIds.includes(id)) || null;
@@ -1743,9 +1764,79 @@ function renderChoreoProps(el, sel) {
   if (sel.length > 1 && onIds.length > 1) row(`All ${onIds.length} on stage`, onIds, false);
   for (const d of sel) row(d.name, [d.id], isOffStage(d.id));
   el.appendChild(rows);
+  renderMirrorStretches(el, sel);
   const hint = document.createElement('div'); hint.className = 'muted small';
   hint.textContent = 'Each dancer on stage can do any move clip, mirrored or not. Dancers off the stage area (more than ' + offStageMargin() + ' ' + project.stage.unit + ' past the edge, e.g. in the wings) never do choreo; the move fades out as they walk off and back in as they walk on.';
   el.appendChild(hint);
+}
+
+/** Mirror the selected dancers' move for part of the time only (the placement stays one piece). */
+function renderMirrorStretches(el, sel) {
+  const t = state.time;
+  const ids = sel.map((d) => d.id).filter((id) => choreoAt(id, t));
+  const plac = [...new Set(ids.map((id) => choreoAt(id, t)))];
+  const nameOf = (id) => (project.dancers.find((d) => d.id === id) || {}).name || '?';
+  const box = document.createElement('div'); box.className = 'mir-box';
+  box.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: 'Mirror for a stretch only' }));
+  if (!plac.length) {
+    box.appendChild(Object.assign(document.createElement('div'), { className: 'muted small', textContent: 'Put the playhead where the selected dancers are doing a move clip.' }));
+    el.appendChild(box); return;
+  }
+  // the stretch being set up: from the playhead to the end of this formation (or the end of the move)
+  const fs = formations(), f = fs[panelFormationIndex()];
+  const clipEnd = Math.min(...plac.map((a) => a.start + a.duration));
+  if (!state.mirDraft || state.mirDraft.key !== plac.map((a) => a.id).join()) {
+    state.mirDraft = { key: plac.map((a) => a.id).join(), from: roundStep(t), to: Math.min(clipEnd, Math.max(f ? f.end : t + 2, roundStep(t) + 0.5)) };
+  }
+  const D = state.mirDraft;
+  const timeInput = (label, key) => {
+    const w = document.createElement('label'); w.className = 'mir-time';
+    w.innerHTML = '<span></span><input type="text">';
+    w.firstChild.textContent = label;
+    const i = w.lastChild;
+    i.value = fmtT(D[key]);
+    i.title = useCounts() ? 'A count like 3·5 (8-count 3, beat 5), or press the pin to use the playhead' : 'Seconds, or press the pin to use the playhead';
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); e.stopPropagation(); });
+    i.addEventListener('change', () => { const v = useCounts() ? parseCount(i.value) : parseFloat(i.value); if (v != null && Number.isFinite(v)) D[key] = Math.max(0, v); i.value = fmtT(D[key]); });
+    const pin = btn(ICONS.playhead, () => { D[key] = state.time; i.value = fmtT(D[key]); }, { html: true, cls: 'icon-btn sm', title: 'Use the playhead time' });
+    w.appendChild(pin);
+    return w;
+  };
+  const rowT = document.createElement('div'); rowT.className = 'mir-row';
+  rowT.append(timeInput('From', 'from'), timeInput('To', 'to'));
+  box.appendChild(rowT);
+  const add = btn(`Mirror ${ids.length === 1 ? nameOf(ids[0]) : `these ${ids.length}`} for this stretch`, () => {
+    const a0 = Math.min(D.from, D.to), b0 = Math.max(D.from, D.to);
+    if (b0 - a0 < 0.05) { flashNote('Set a “To” time after the “From” time'); return; }
+    mutate(() => {
+      for (const a of plac) {
+        const mine = ids.filter((id) => a.dancerIds.includes(id) && choreoAt(id, t) === a);
+        const s0 = Math.max(a0, a.start), e0 = Math.min(b0, a.start + a.duration);
+        if (!mine.length || e0 - s0 < 0.05) continue;
+        (a.mirrorRanges ||= []).push({ id: uid(), ids: mine, start: Math.round(s0 * 1000) / 1000, end: Math.round(e0 * 1000) / 1000 });
+      }
+    });
+    flashNote(`Mirrored ${fmtT(Math.min(D.from, D.to))} – ${fmtT(Math.max(D.from, D.to))} only; the rest of the move is unchanged`);
+  }, { cls: 'tonal wide', title: 'Only these dancers, only between these times. Their move flips left ↔ right there and switches back after; the clip itself isn’t split or replaced.' });
+  add.style.marginTop = '6px';
+  box.appendChild(add);
+  // existing stretches that involve the selected dancers
+  const list = [];
+  for (const a of plac) for (const r of a.mirrorRanges || []) if (r.ids.some((id) => ids.includes(id))) list.push({ a, r });
+  if (list.length) {
+    const ul = document.createElement('div'); ul.className = 'mir-list';
+    for (const { a, r } of list.sort((x, y) => x.r.start - y.r.start)) {
+      const it = document.createElement('div'); it.className = 'mir-item';
+      it.innerHTML = '<button class="go"></button><button class="x" title="Remove this stretch">✕</button>';
+      it.querySelector('.go').textContent = `↔ ${fmtT(r.start)} – ${fmtT(r.end)} · ${r.ids.map(nameOf).join(', ')}`;
+      it.querySelector('.go').title = 'Go to the start of this stretch';
+      it.querySelector('.go').onclick = () => setTime(r.start + 0.01);
+      it.querySelector('.x').onclick = () => mutate(() => { a.mirrorRanges = a.mirrorRanges.filter((x) => x !== r); });
+      ul.appendChild(it);
+    }
+    box.appendChild(ul);
+  }
+  el.appendChild(box);
 }
 
 function removeChoreo(id) {
@@ -2819,10 +2910,11 @@ function applyAutoRoute(plan) {
     const remap = (pl) => {
       pl.dancerIds = pl.dancerIds.map(mapId);
       if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m]));
+      for (const r of pl.mirrorRanges || []) r.ids = r.ids.map(mapId);
     };
     if (a.start >= T - 1e-6) remap(a);
     else if (a.start + a.duration > T + 1e-6) {
-      const b = { ...a, id: uid(), start: T, offset: (a.offset || 0) + (T - a.start), duration: a.start + a.duration - T, dancerIds: [...a.dancerIds], mirrorFor: { ...(a.mirrorFor || {}) } };
+      const b = { ...a, id: uid(), start: T, offset: (a.offset || 0) + (T - a.start), duration: a.start + a.duration - T, dancerIds: [...a.dancerIds], mirrorFor: { ...(a.mirrorFor || {}) }, mirrorRanges: (a.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })) };
       a.duration = T - a.start;
       remap(b); add.push(b);
     }
@@ -2893,10 +2985,10 @@ function relabelFrom(T, take, skipDraftId) {
   const add = [];
   for (const c of project.choreo) {
     if (!c.dancerIds.some((id) => mapId(id) !== id)) continue;
-    const remap = (pl) => { pl.dancerIds = pl.dancerIds.map(mapId); if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m])); };
+    const remap = (pl) => { pl.dancerIds = pl.dancerIds.map(mapId); if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m])); for (const r of pl.mirrorRanges || []) r.ids = r.ids.map(mapId); };
     if (c.start >= T - 1e-6) remap(c);
     else if (c.start + c.duration > T + 1e-6) {
-      const b = { ...c, id: uid(), start: T, offset: (c.offset || 0) + (T - c.start), duration: c.start + c.duration - T, dancerIds: [...c.dancerIds], mirrorFor: { ...(c.mirrorFor || {}) } };
+      const b = { ...c, id: uid(), start: T, offset: (c.offset || 0) + (T - c.start), duration: c.start + c.duration - T, dancerIds: [...c.dancerIds], mirrorFor: { ...(c.mirrorFor || {}) }, mirrorRanges: (c.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })) };
       c.duration = T - c.start; remap(b); add.push(b);
     }
   }
@@ -3334,7 +3426,7 @@ window.__stageflow = {
   skillOf, hasBeats, beatAt, timeOfBeat, countLabel, countOf, phraseIndexes, parseCount, fmtT, updateTimeDisplay,
   mutate, pause, play, togglePlay, renderAll, showView, saveProject, newProject, confirmDiscard, defaultProject, normalizeProject, exportPng,
   askText, formations, activeFormation, panelFormationIndex, timelineDuration, fmtTime, fmtNum, uid, ICONS, btn, setLeftTab, setPanel, setVolume,
-  removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, dancerLook, layerChoreo, blockIndexAt,
+  removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, dancerLook, layerChoreo, blockIndexAt,
   drawStage: () => drawStage(), saveNotice,
   renderChoreoUI: () => window.StageChoreo && window.StageChoreo.render()
 };
