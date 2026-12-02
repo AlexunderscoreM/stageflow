@@ -209,12 +209,18 @@ function applyBuild(rec) {
   const b = BUILDS[rec.gender];
   if (!b) return;
   const B = rec.B;
-  for (const s of ['Left', 'Right']) {
-    if (B[s + 'Arm']) B[s + 'Arm'].position.multiplyScalar(b.arm);     // shorter/longer collarbone → shoulder width
-    if (B[s + 'UpLeg']) B[s + 'UpLeg'].position.x *= b.hipX;          // hip width
-    if (B[s + 'Hand']) B[s + 'Hand'].scale.multiplyScalar(b.hand);
+  // The clips only animate rotations (and scale), never these bone positions, so the build must be set from the
+  // rest pose each frame — multiplying the current value would compound every frame and the limbs drift off.
+  if (!rec.rest) {
+    rec.rest = {};
+    for (const s of ['Left', 'Right']) for (const n of [s + 'Arm', s + 'UpLeg']) if (B[n]) rec.rest[n] = B[n].position.clone();
   }
-  if (B.Head) B.Head.scale.multiplyScalar(b.head);
+  for (const s of ['Left', 'Right']) {
+    if (rec.rest[s + 'Arm']) B[s + 'Arm'].position.copy(rec.rest[s + 'Arm']).multiplyScalar(b.arm);   // shorter/longer collarbone → shoulder width
+    if (rec.rest[s + 'UpLeg']) { B[s + 'UpLeg'].position.copy(rec.rest[s + 'UpLeg']); B[s + 'UpLeg'].position.x *= b.hipX; }   // hip width
+    if (B[s + 'Hand']) B[s + 'Hand'].scale.setScalar(b.hand);
+  }
+  if (B.Head) B.Head.scale.setScalar(b.head);
 }
 
 /** 3D look: "clay" (smooth, soft-sheen bodies in the dancer's colour) or "mannequin" (coloured shell, dark metal joints). */
