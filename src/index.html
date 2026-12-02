@@ -310,7 +310,7 @@
       <button id="btnImportPdf" class="hidden" title="Import formations from a PDF slideshow"></button>
       <div class="tb-divider"></div>
       <label class="switch small" title="When you lengthen or move a formation, later formations move too"><input type="checkbox" id="optRipple" /><i></i><span>Push later formations</span></label>
-      <label class="inline-select" title="Round dragged times to this step. Edges also snap to the playhead. Hold Shift while dragging for free timing.">Snap
+      <label class="inline-select" title="Round dragged formation times to this step (this is time snapping; grid snapping for dancers is under Display on the stage). Edges also snap to the playhead. Hold Shift while dragging for free timing.">Time snap
         <select id="optTimeStep"><option value="0">Off</option><option value="0.01">0.01 s</option><option value="0.05">0.05 s</option><option value="0.1" selected>0.1 s</option><option value="0.25">0.25 s</option><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="beat">Beats</option><option value="half">Half beats</option></select></label>
       <label class="inline-select" title="Show formation timing in seconds, or in counts from your tapped beats">Show
         <select id="optTimeRef"><option value="seconds">Seconds</option><option value="counts">Counts</option></select></label>
@@ -318,6 +318,7 @@
       <span class="vol-chip" title="Volume (↑ / ↓)"><span data-icon="volume"></span><span id="volChip">100%</span></span>
       <span class="muted small">Zoom</span>
       <input type="range" id="zoom" min="10" max="400" step="1" value="60" />
+      <button id="btnZoomFit" class="text-btn" title="Zoom so the whole segment fits">Fit</button>
     </div>
     <div class="tl-body">
       <div class="tl-labels">

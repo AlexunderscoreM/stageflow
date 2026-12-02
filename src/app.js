@@ -686,8 +686,14 @@ async function loadProjectText(text, filePath, opts = {}) {
   syncStageInputs();
   renderAll();
   setTime(0);
+  requestAnimationFrame(() => zoomToFit());
   updateTitle();
   return true;
+}
+/** Zoom the timeline so the whole segment (all formations) fits. */
+function zoomToFit() {
+  const fs = formations(), end = Math.max(fs[fs.length - 1].end + 2, state.audio ? Math.min(state.audio.duration, fs[fs.length - 1].end + 20) : 0);
+  if (tlScroll.clientWidth > 50) { setZoom((tlScroll.clientWidth - 20) / Math.max(5, end)); tlScroll.scrollLeft = 0; }
 }
 
 async function openProject() {
@@ -1153,7 +1159,7 @@ function drawStage() {
   const loc = locate(state.time);
   const status = $('#stageStatus');
   if (loc.type === 'hold') {
-    status.innerHTML = '<span class="chip-dot"></span><b></b><span class="muted"></span>';
+    status.innerHTML = '<span class="chip-dot"></span><b></b><span class="muted"></span><span class="caret">▾</span>';
     status.querySelector('b').textContent = fs[loc.i].name;
     status.querySelector('.muted').textContent = `${loc.i + 1} of ${fs.length}`;
   } else {
@@ -1162,6 +1168,8 @@ function drawStage() {
     bs[0].textContent = fs[loc.i].name; bs[1].textContent = fs[loc.j].name;
     status.querySelector('.muted').textContent = `${Math.round(loc.s * 100)}%`;
   }
+  status.insertAdjacentHTML('afterbegin', '<button class="pill-nav" data-d="-1" title="Previous formation (←)">‹</button>');
+  status.insertAdjacentHTML('beforeend', '<button class="pill-nav" data-d="1" title="Next formation (→)">›</button>');
   const hint = $('#stageHint');
   hint.classList.toggle('show', loc.type === 'trans' && !state.playing);
 }
@@ -1577,16 +1585,16 @@ function renderTimelineBlocks() {
       lb.textContent = `${nl} layer${nl === 1 ? "" : "s"}`; lb.title = (f.layers || []).filter((l) => !l.hidden).map((l) => l.name).join(', ');
       b.querySelector('.seg-hold').insertBefore(lb, b.querySelector('.dur'));
     }
-    b.addEventListener('mousedown', (e) => { if (e.button === 0) timelineBlockDown(e, f); });
+    b.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (e.detail === 2) { e.stopPropagation(); renameFormation(f); return; }
+      timelineBlockDown(e, f);
+    });
     b.addEventListener('contextmenu', (e) => {
       e.preventDefault(); e.stopPropagation();
       const idx = formations().indexOf(f);
       const D = f.draftId ? draftById(f.draftId) : null;
       showMenu(e.clientX, e.clientY, timelineMenuItems(idx), `${idx + 1}. ${f.name}${D ? ` · ${D.name}` : ''} · ${fmtT(f.start)} – ${fmtT(f.end)}`);
-    });
-    b.addEventListener('dblclick', (e) => {
-      e.stopPropagation();
-      askText('Rename formation', f.name).then((name) => { if (name) mutate(() => { f.name = name; }); });
     });
     tlTrack.appendChild(b);
   });
@@ -1652,7 +1660,7 @@ function renderChoreoTrack() {
       showMenu(e.clientX, e.clientY, [
         { label: 'Go to its start', action: () => { setTime(c.start + 0.01); followPlayhead(true); } },
         { label: `Select its ${names.length} dancer${names.length === 1 ? '' : 's'}`, action: () => { state.selected = new Set(c.dancerIds); selectionChanged(); } },
-        { label: 'Who does it, mirror, mirror for a stretch…', action: () => { setTime(Math.max(state.time, c.start + 0.01)); showProps('choreo'); } },
+        { label: 'Change who does it or mirror it…', action: () => { setTime(Math.max(state.time, c.start + 0.01)); showProps('choreo'); } },
         { label: 'Show in the Choreo tab', action: () => setLeftTab('choreo') },
         { sep: true },
         { label: 'Remove from the timeline', key: 'Delete', danger: true, action: () => removeChoreo(c.id) }
@@ -2137,10 +2145,10 @@ function renderDancerList() {
       const roster = window.StageRoster ? await StageRoster.pickerItems(d.id) : [];
       showMenu(e.clientX, e.clientY, [
         ids.length === 1 ? { label: 'Rename', action: () => { const inp = $(`#dancerList li[data-id="${d.id}"] input`); if (inp) { inp.focus(); inp.select(); } } } : null,
-        ids.length === 1 && roster.length ? { label: 'Who is this? (from a roster)', sub: roster } : null,
+        ids.length === 1 && roster.length ? { label: 'Assign a person from a roster', sub: roster } : null,
         { label: 'Colour & shape…', action: () => showProps('look') },
         { label: 'Profile (gender, skill, height)…', action: () => showProps('profile') },
-        { label: 'Choreo (3D moves)…', action: () => showProps('choreo') },
+        { label: 'Their moves in 3D…', action: () => showProps('choreo') },
         { sep: true },
         { label: ids.length === 1 ? 'Copy their spot' : `Copy the ${ids.length} spots`, key: 'Ctrl+C', action: () => copySpots(f, ids, false) },
         { sep: true },
@@ -2149,6 +2157,7 @@ function renderDancerList() {
       ], ids.length === 1 ? d.name : `${ids.length} dancers`);
     });
     li.addEventListener('mousedown', (e) => {
+      if (e.button === 2) { e.preventDefault(); return; }   // right-click: menu, not text editing
       if (e.target.closest('.del')) return;
       if (e.shiftKey || e.ctrlKey || e.metaKey) {
         state.selected.has(d.id) ? state.selected.delete(d.id) : state.selected.add(d.id);
@@ -2537,13 +2546,13 @@ function renderArrangeProps() {
   const grid = document.createElement('div');
   grid.className = 'btn-grid';
   const dis = !act;
-  grid.appendChild(btn('Mirror L ↔ R', () => arrange('mirror'), { disabled: dis }));
-  grid.appendChild(btn('Mirror front ↔ back', () => arrange('flipFB'), { disabled: dis }));
+  grid.appendChild(btn('Mirror left ↔ right', () => arrange('mirror'), { disabled: dis }));
+  grid.appendChild(btn('Flip front ↔ back', () => arrange('flipFB'), { disabled: dis }));
   grid.appendChild(btn('Line up in a row', () => arrange('row'), { disabled: dis, title: 'Put on the same horizontal line' }));
   grid.appendChild(btn('Line up in a column', () => arrange('col'), { disabled: dis, title: 'Put on the same vertical line' }));
-  grid.appendChild(btn('Space evenly ↔', () => arrange('spreadX'), { disabled: dis }));
+  grid.appendChild(btn('Space evenly ↔', () => arrange('spreadX'), { disabled: dis, title: 'Space evenly left ↔ right' }));
   grid.appendChild(btn('Space evenly ↕', () => arrange('spreadY'), { disabled: dis }));
-  grid.appendChild(btn('Center L ↔ R', () => arrange('center'), { disabled: dis }));
+  grid.appendChild(btn('Center left ↔ right', () => arrange('center'), { disabled: dis }));
   c3.appendChild(grid);
   el.appendChild(c3);
 
@@ -2578,6 +2587,7 @@ function renderSelectionProps() {
   const pi = pathFormationIndex();
   const sel = project.dancers.filter((d) => state.selected.has(d.id));
   $('#selBadge').textContent = n ? String(n) : '';
+  $('#rightPanel').classList.toggle('has-sel', n > 0);
   for (const f of document.querySelectorAll('.sel-card .fold.sub')) f.classList.toggle('hidden', !n && f.dataset.fold !== 'path');
 
   const who = document.createElement('div');
@@ -2752,6 +2762,7 @@ function setVolume(v) {
 $('#volume').addEventListener('input', (e) => setVolume(parseFloat(e.target.value)));
 setVolume(parseFloat(localStorage.getItem('sf.volume') ?? '1'));
 $('#btnPlay').onclick = togglePlay;
+$('#btnZoomFit').onclick = () => zoomToFit();
 $('#btnToStart').onclick = () => { setTime(0); tlScroll.scrollLeft = 0; };
 $('#btnAddFormation').onclick = addFormation;
 $('#btnDeleteFormation').onclick = deleteFormation;
@@ -3287,6 +3298,13 @@ function showProps(fold) {
   if (d) { d.open = true; requestAnimationFrame(() => d.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); }
 }
 const nameOfId = (id) => (project.dancers.find((d) => d.id === id) || {}).name || '?';
+$('#stageStatus').addEventListener('mousedown', (e) => e.stopPropagation());
+$('#stageStatus').addEventListener('click', (e) => {
+  const nav = e.target.closest('.pill-nav');
+  if (nav) { gotoFormation(+nav.dataset.d); return; }
+  const fs = formations(), cur = panelFormationIndex(), r = $('#stageStatus').getBoundingClientRect();
+  showMenu(r.left, r.bottom + 4, fs.map((f, k) => ({ label: `${k === cur ? '✓ ' : ''}${k + 1}. ${f.name}`, key: fmtT(f.start), action: () => { setTime(f.start + 0.01); followPlayhead(true); } })), 'Go to formation');
+});
 function renameFormation(f) { askText('Rename formation', f.name, { ok: 'Rename' }).then((n) => { if (n && n.trim()) mutate(() => { f.name = n.trim(); }); }); }
 function duplicateFormation(i) { const f = formations()[i]; mutate(() => { insertFormationAfter(i, f.positions, `${f.name} (copy)`); }); setTime(state.time); followPlayhead(true); }
 function newFormationAfter(i) { const f = formations()[i]; mutate(() => { insertFormationAfter(i, f.positions); }); setTime(state.time); followPlayhead(true); }
@@ -3295,12 +3313,14 @@ function deleteFormationObj(f) { mutate(() => { project.formations = formations(
 function pasteSub(i) {
   const f = formations()[i], c = readClip();
   const what = c ? (c.kind === 'formation' ? `“${c.name}”` : `${c.items.length} dancer${c.items.length > 1 ? 's' : ''}`) : '';
-  return { label: c ? `Paste ${what}` : 'Paste (nothing copied yet)', disabled: !c, sub: [
+  if (!c) return null;
+  return { label: `Paste ${what}`, sub: [
     { label: 'Here', key: 'Ctrl+V', action: () => pasteSpotsInto(f) },
     { label: 'Here, mirrored left ↔ right', action: () => pasteSpotsInto(f, { mirror: true }) },
     { label: 'As a new formation after this', key: 'Ctrl+Shift+V', action: () => pasteAsNewFormation(i) }
   ] };
 }
+const DRAFT_TIP = 'A draft is an alternative version of part of the routine. Tick it on or off on the timeline to compare it with the original.';
 /** Draft items for formation i (make one, or manage the one it belongs to). */
 function draftItemsFor(i) {
   const fs = formations(), f = fs[i];
@@ -3314,25 +3334,30 @@ function draftItemsFor(i) {
   ];
   const lastMain = (() => { let j = i; while (j + 1 < fs.length && !fs[j + 1].draftId) j++; return j; })();
   return [
-    { section: 'Draft (try an alternative)' },
-    lastMain > i ? { label: 'Make a draft', sub: [
+    { section: 'Draft' },
+    lastMain > i ? { label: 'Make a draft (try another version)', sub: [
       { label: `Of this formation only`, action: () => createDraft({ i }) },
       { label: `From here to “${fs[lastMain].name}” (${lastMain - i + 1} formations)`, action: () => createDraft({ i, j: lastMain }) }
-    ] } : { label: 'Make a draft of this formation', action: () => createDraft({ i }) }
+    ], title: DRAFT_TIP } : { label: 'Make a draft of this formation', title: DRAFT_TIP, action: () => createDraft({ i }) }
   ];
 }
 
-/** Stage right-click menu for formation i. ids = the selected dancers (empty = the whole formation). */
+/** Stage right-click menu for formation i. ids = the selected dancers (empty = the whole formation).
+ *  Same order as every other menu: the dancers → moving them → copy & paste → the formation. */
 function formationMenuItems(i, ids) {
   const fs = formations(), f = fs[i], prev = fs[i - 1], next = fs[i + 1];
   const n = ids.length;
-  const who = n ? (n === 1 ? nameOfId(ids[0]) : `the ${n} selected`) : 'everyone';
+  const who = n ? (n === 1 ? nameOfId(ids[0]) : `${n} dancers`) : 'everyone';
   const pi = pathFormationIndex(), rOk = canRotate();
   return [
-    { section: 'Copy & paste' },
-    n ? { label: n === 1 ? `Copy ${who}'s spot` : `Copy ${who}'s spots`, key: 'Ctrl+C', action: () => copySpots(f, ids, false) }
-      : { label: 'Copy formation', key: 'Ctrl+C', action: () => copySpots(f, project.dancers.map((d) => d.id), true) },
-    pasteSub(i),
+    n ? { section: n === 1 ? nameOfId(ids[0]) : `${n} selected dancers` } : null,
+    n === 1 ? { label: 'Rename…', action: () => { const d = project.dancers.find((x) => x.id === ids[0]); askText('Rename dancer', d.name, { ok: 'Rename' }).then((v) => { if (v && v.trim()) { mutate(() => { d.name = v.trim(); }); if (window.StageRoster) StageRoster.pushToRoster([d.id]); } }); } } : null,
+    n ? { label: 'Colour & shape…', action: () => showProps('look') } : null,
+    n ? { label: 'Profile (gender, skill, height)…', action: () => showProps('profile') } : null,
+    n ? { label: 'Their moves in 3D…', title: 'Which move clip they do at the playhead, mirrored or not', action: () => showProps('choreo') } : null,
+    n ? { label: 'Give them a different look here…', title: 'A layer: a colour, shape or move just for this formation (e.g. a costume change)', action: () => { showProps('layers'); const b = [...document.querySelectorAll('#layersProps button')].find((x) => /New layer/.test(x.textContent)); if (b) b.click(); } } : null,
+    n ? { label: n === 1 ? `Remove ${who} from the segment` : `Remove the ${n} from the segment`, danger: true, action: () => { if (n === 1) deleteDancer(ids[0]); else if (confirm(`Remove ${n} dancers from this segment?`)) for (const id of ids) deleteDancer(id); } } : null,
+    !n ? { label: 'Select everyone', key: 'Ctrl+A', action: () => { state.selected = new Set(project.dancers.map((d) => d.id)); selectionChanged(); } } : null,
     { section: n ? `Move ${who}` : 'Move everyone' },
     { label: 'Mirror left ↔ right', action: () => flipSpots(f, ids, 'x') },
     { label: 'Flip front ↔ back', action: () => flipSpots(f, ids, 'y') },
@@ -3341,7 +3366,7 @@ function formationMenuItems(i, ids) {
       { label: 'In a column', action: () => arrange('col') },
       { label: 'Space evenly left ↔ right', action: () => arrange('spreadX') },
       { label: 'Space evenly front ↕ back', action: () => arrange('spreadY') },
-      { label: 'Centre left ↔ right', action: () => arrange('center') }
+      { label: 'Center left ↔ right', action: () => arrange('center') }
     ] },
     { label: 'Rotate', disabled: !rOk, sub: [
       { label: '90° clockwise', action: () => rotateSelection(90) },
@@ -3357,54 +3382,58 @@ function formationMenuItems(i, ids) {
       { label: 'In this formation only', action: () => swapTwo(f, ids) },
       { label: `From here to the end (${fs.length - i} formations)`, disabled: !next, action: () => swapRest(i, ids) }
     ] } : null,
-    { label: 'Path in', disabled: pi <= 0, sub: [
+    { label: 'Path in', disabled: pi <= 0, title: pi <= 0 ? 'The first formation has no incoming path' : '', sub: [
       { label: 'Straight', action: () => setCurve('straight') },
       { label: 'Curved', key: 'C', action: () => setCurve('curved') },
       { label: 'Bend the curve the other way', action: () => setCurve('flip') }
     ] },
-    { label: 'Auto route (shortest paths)', sub: [
-      { label: 'Into this formation', disabled: !prev, action: () => autoRoute(i, ids) },
-      { label: 'Through the whole segment', disabled: fs.length < 2, action: () => autoRouteAll(ids) }
-    ] },
-    n ? { section: n === 1 ? nameOfId(ids[0]) : `${n} selected dancers` } : null,
-    n ? { label: 'Colour & shape…', action: () => showProps('look') } : null,
-    n ? { label: 'Profile (gender, skill, height)…', action: () => showProps('profile') } : null,
-    n ? { label: 'Choreo (3D moves)…', action: () => showProps('choreo') } : null,
-    n ? { label: 'Make a layer from them…', action: () => { showProps('layers'); const b = [...document.querySelectorAll('#layersProps button')].find((x) => /New layer/.test(x.textContent)); if (b) b.click(); } } : null,
-    !n ? { label: 'Select everyone', key: 'Ctrl+A', action: () => { state.selected = new Set(project.dancers.map((d) => d.id)); selectionChanged(); } } : null,
+    autoRouteSub(i, ids),
+    { section: 'Copy & paste' },
+    n ? { label: `Copy ${n === 1 ? `${who}'s spot` : `the ${n} dancers' spots`}`, key: 'Ctrl+C', action: () => copySpots(f, ids, false) } : null,
+    { label: 'Copy the whole formation', key: n ? '' : 'Ctrl+C', action: () => copySpots(f, project.dancers.map((d) => d.id), true) },
+    pasteSub(i),
+    ...formationSection(i)
+  ];
+}
+/** Auto route ▸ (same everywhere). */
+function autoRouteSub(i, ids = []) {
+  const fs = formations();
+  return { label: 'Auto route (shortest paths)', title: 'Swap who goes to which spot so everyone travels the shortest way', sub: [
+    { label: 'Into this formation', disabled: i < 1, action: () => autoRoute(i, ids) },
+    { label: 'Through the whole segment', disabled: fs.length < 2, action: () => autoRouteAll(ids) }
+  ] };
+}
+/** The formation's own actions, then drafts, then delete (same at the end of every formation menu). */
+function formationSection(i) {
+  const fs = formations(), f = fs[i];
+  return [
     { section: `Formation “${f.name}”` },
+    { label: 'Rename…', action: () => renameFormation(f) },
     { label: 'Duplicate', key: 'Ctrl+D', action: () => duplicateFormation(i) },
     { label: 'New formation after this', action: () => newFormationAfter(i) },
-    { label: 'Rename…', action: () => renameFormation(f) },
-    ...draftItemsFor(i).slice(1).map((x) => x),
+    ...draftItemsFor(i),
     { sep: true },
     { label: 'Delete formation', danger: true, disabled: fs.length <= 1, action: () => deleteFormationObj(f) }
   ];
 }
 
-/** Right-click menu for a formation block in the timeline: about the whole formation. */
+/** Right-click menu for a formation block in the timeline (same order as the stage menu). */
 function timelineMenuItems(i) {
   const fs = formations(), f = fs[i], prev = fs[i - 1], next = fs[i + 1];
   return [
-    { section: 'Formation' },
     { label: 'Go to this formation', action: () => { setTime(f.start + 0.01); followPlayhead(true); } },
-    { label: 'Rename…', action: () => renameFormation(f) },
-    { label: 'Duplicate', key: 'Ctrl+D', action: () => duplicateFormation(i) },
-    { label: 'New formation after this', action: () => newFormationAfter(i) },
-    { section: 'Copy & paste' },
-    { label: 'Copy formation', key: 'Ctrl+C', action: () => copySpots(f, project.dancers.map((d) => d.id), true) },
-    pasteSub(i),
-    { section: 'Everyone in it' },
+    { section: 'Move everyone in it' },
     { label: 'Mirror left ↔ right', action: () => flipSpots(f, [], 'x') },
     { label: 'Flip front ↔ back', action: () => flipSpots(f, [], 'y') },
     { label: 'Reset to', sub: [
       { label: prev ? `The previous formation (“${prev.name}”)` : 'The previous formation', disabled: !prev, action: () => resetSpots(f, prev, []) },
       { label: next ? `The next formation (“${next.name}”)` : 'The next formation', disabled: !next, action: () => resetSpots(f, next, []) }
     ] },
-    { label: 'Auto route into this formation', disabled: !prev, action: () => autoRoute(i, []) },
-    ...draftItemsFor(i),
-    { sep: true },
-    { label: 'Delete formation', danger: true, disabled: fs.length <= 1, action: () => deleteFormationObj(f) }
+    autoRouteSub(i, []),
+    { section: 'Copy & paste' },
+    { label: 'Copy the whole formation', key: 'Ctrl+C', action: () => copySpots(f, project.dancers.map((d) => d.id), true) },
+    pasteSub(i),
+    ...formationSection(i)
   ];
 }
 /** Right-click on empty timeline space (after the formations, or the ruler / music rows). */
@@ -3422,7 +3451,7 @@ function emptyTimelineMenuItems(t) {
     { label: 'Import formations from a PDF…', action: () => $('#btnImportPdf').click() },
     { section: 'Music & beats' },
     { label: state.audioData ? 'Replace the music…' : 'Load music…', action: loadAudioDialog },
-    { label: 'Tap beats…', disabled: !state.audioData, action: () => { setLeftTab('music'); $('#btnTapBeats').click(); } },
+    { label: 'Tap beats…', action: () => { setLeftTab('music'); $('#btnTapBeats').click(); } },
     { section: 'Draft (try an alternative)' },
     inside && !fs[i].draftId
       ? { label: `Make a draft of “${fs[i].name}”`, action: () => createDraft({ i }) }
@@ -3430,7 +3459,7 @@ function emptyTimelineMenuItems(t) {
     ...drafts().map((D) => ({ label: `${D.enabled ? '✓ Using' : 'Use'} “${D.name}”`, action: () => toggleDraft(D) }))
   ];
 }
-tlContent.addEventListener('contextmenu', (e) => {
+tlScroll.addEventListener('contextmenu', (e) => {
   if (e.target.closest('.tl-block, .tl-draft, .tl-clip')) return;
   e.preventDefault();
   const t = Math.max(0, timeFromEvent(e));
@@ -3529,16 +3558,25 @@ function appMenuItems() {
       { label: 'A dance video (move clip)…', action: () => { setLeftTab('choreo'); $('#btnLoadVideo').click(); } }
     ] },
     { label: 'Export & share…', key: 'Ctrl+E', disabled: !ed, action: () => runMenu('export') },
-    { label: 'Preview as a dancer', disabled: !ed, action: () => $('#btnDancerView').click() },
+    { label: 'Dancer view (see it as a dancer)', disabled: !ed, action: () => $('#btnDancerView').click() },
     { section: 'Edit' },
     { label: 'Undo', key: 'Ctrl+Z', disabled: !ed, action: () => runMenu('undo') },
     { label: 'Redo', key: 'Ctrl+Shift+Z', disabled: !ed, action: () => runMenu('redo') },
+    { label: state.selected.size ? `Copy the ${state.selected.size} selected dancers' spots` : 'Copy the formation', key: 'Ctrl+C', disabled: !ed, action: () => { const f = formations()[panelFormationIndex()]; const ids = [...state.selected]; copySpots(f, ids.length ? ids : project.dancers.map((d) => d.id), !ids.length); } },
+    { label: 'Paste into this formation', key: 'Ctrl+V', disabled: !ed || !readClip(), action: () => pasteSpotsInto(formations()[panelFormationIndex()]) },
+    { label: 'Select all dancers', key: 'Ctrl+A', disabled: !ed, action: () => { state.selected = new Set(project.dancers.map((d) => d.id)); selectionChanged(); } },
+    { section: 'Segment' },
+    { label: 'Stage size & grid…', disabled: !ed, action: () => setLeftTab('stage') },
+    { label: 'Music & beats…', disabled: !ed, action: () => setLeftTab('music') },
     { section: 'View' },
     { label: 'Stage view', disabled: !ed, sub: [
       { label: `${state.viewMode === '2d' ? '✓ ' : ''}2D`, action: () => setViewMode('2d') },
       { label: `${state.viewMode === '3d' ? '✓ ' : ''}3D`, action: () => setViewMode('3d') },
       { label: `${state.viewMode === 'split' ? '✓ ' : ''}Split (2D + 3D)`, action: () => setViewMode('split') }
     ] },
+    { label: `${state.showNames ? '✓ ' : ''}Show names on stage`, disabled: !ed, action: () => { $('#optNames').click(); } },
+    { label: `${state.snap ? '✓ ' : ''}Snap dancers to the grid`, disabled: !ed, action: () => { $('#optSnap').click(); } },
+    { label: 'Fit the whole segment in the timeline', disabled: !ed, action: zoomToFit },
     { label: `${left ? 'Hide' : 'Show'} the tools panel (left)`, disabled: !ed, action: () => setPanel('left', !left) },
     { label: `${right ? 'Hide' : 'Show'} the properties panel (right)`, disabled: !ed, action: () => setPanel('right', !right) },
     { section: 'Help' },
