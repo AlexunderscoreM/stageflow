@@ -488,6 +488,15 @@
       teamRemove: wrap(async (email) => { await rpc('team_remove', { member_email: email }); return teamInfo(); }),
       portalLink: wrap(async ({ id, reset }) => ({ token: await rpc('portal_link', { sid: id, reset: !!reset }), config: await getConfig() })),
       portalStop: wrap(async (id) => { await rpc('portal_stop', { sid: id }); return true; }),
+      /** The set's formations for an offline copy link (no music or move clips). */
+      setData: wrap(async (id) => {
+        const client = await sb();
+        const s = chk(await client.from('sets').select('name, meta').eq('id', id).single());
+        const rows = chk(await client.from('segments').select('id, name, data').eq('set_id', id));
+        const order = (s.meta && s.meta.order) || [];
+        rows.sort((a, b) => { const ia = order.indexOf(a.id), ib = order.indexOf(b.id); return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib) || a.name.localeCompare(b.name); });
+        return { name: s.name, segments: rows.map((r) => ({ ...r.data, name: r.name, clips: undefined, choreo: undefined, audio: null })) };
+      }),
       onStatus: (cb) => listeners.status.push(cb)
     },
     confirmUnsaved: async () => (confirm('You have unsaved changes. Save them first?\n\nOK = save · Cancel = more choices') ? 'save'

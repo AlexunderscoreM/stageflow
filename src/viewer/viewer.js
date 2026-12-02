@@ -455,7 +455,7 @@
     $('#view').classList.add('hidden'); $('#portalList').classList.add('hidden'); $('#pick').classList.remove('hidden');
     const segs = portalSegments();
     $('#pickTitle').textContent = P.data.name;
-    $('#pickSub').textContent = `${segs.length} segment${segs.length === 1 ? '' : 's'} · view only · always the latest version`;
+    $('#pickSub').textContent = `${segs.length} segment${segs.length === 1 ? '' : 's'} · view only · ${P.static ? 'a saved copy of the set' : 'always the latest version'}`;
     const names = new Map();
     for (const g of segs) for (const d of g.seg.dancers) if (!names.has(d.name.trim().toLowerCase())) names.set(d.name.trim().toLowerCase(), d);
     $('#nameList').innerHTML = [...names.values()].sort((a, b) => a.name.localeCompare(b.name)).map((d) => `<button class="name-btn" data-n="${esc(d.name)}"><i style="background:${esc(d.color)}"></i>${esc(d.name)}</button>`).join('') ||
@@ -481,7 +481,7 @@
       return `<button class="seg-card ${P.meName && !d ? 'out' : ''}" data-id="${g.id}"><span class="num">${i + 1}</span><span class="txt"><b>${esc(g.seg.name)}</b><span class="muted">${esc(sub)}</span></span><span class="go">›</span></button>`;
     }).join('') || '<p class="muted" style="text-align:center">No segments in this set yet.</p>';
     for (const b of document.querySelectorAll('.seg-card')) b.onclick = () => openPortalSegment(b.dataset.id);
-    $('#plUpdated').textContent = P.stale ? 'Offline — showing the copy saved on this phone.' : `Up to date · checked ${new Date(P.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    $('#plUpdated').textContent = P.static ? `A copy of the set${P.made ? ` from ${new Date(P.made).toLocaleDateString([], { month: 'short', day: 'numeric' })}` : ''} — it doesn’t update; ask for a new link after changes.` : P.stale ? 'Offline — showing the copy saved on this phone.' : `Up to date · checked ${new Date(P.checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     window.scrollTo(0, 0);
   }
   function openPortalSegment(id, keepFormation = false) {
@@ -521,6 +521,19 @@
       return false;
     }
   }
+  /** Offline copy of a whole set packed into the link (#S=…): the portal screens, no server, no updates. */
+  async function initSetCopy(code) {
+    const set = await SFShare.decodeSet(code);
+    let h = 0; for (const ch of code) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    P = { token: `copy${h.toString(16).padStart(12, '0')}`, cfg: null, static: true, made: set.made, meName: null, openId: null,
+      data: { name: set.name, order: set.segments.map((_, i) => `s${i}`), updatedAt: String(set.made || ''),
+        segments: set.segments.map((g, i) => ({ id: `s${i}`, name: g.name, updatedAt: null, data: g })) } };
+    P.checked = Date.now();
+    document.title = `${P.data.name} — StageFlow`;
+    const saved = localStorage.getItem(`sfv.portal.me.${P.token.slice(0, 16)}`);
+    if (saved != null) { P.meName = saved === '*' ? null : saved; showPortalList(); } else portalShowPick();
+    $('#plChange').onclick = portalShowPick;
+  }
   async function initPortal(token) {
     P = { token, cfg: await portalConfig(location.hash), data: null, meName: null, openId: null };
     $('#pickTitle').textContent = 'Loading your set…';
@@ -535,6 +548,16 @@
   }
 
   async function init() {
+    const sm = /[#&]S=([^&]+)/.exec(location.hash);
+    if (sm) {
+      try { await initSetCopy(sm[1]); } catch (e) {
+        $('#pickTitle').textContent = 'This link could not be opened';
+        $('#loadError').textContent = (e.message || String(e)) + ' — make sure the whole link was copied.';
+        $('#loadError').classList.remove('hidden');
+        $('#btnEveryone').classList.add('hidden');
+      }
+      return;
+    }
     const pm = /[#&]p=([0-9a-f]{32,})/i.exec(location.hash);
     if (pm) {
       try { await initPortal(pm[1]); } catch (e) {

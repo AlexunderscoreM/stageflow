@@ -75,5 +75,24 @@
     return unpack(JSON.parse(new TextDecoder().decode(json)));
   }
 
-  root.SFShare = { pack, unpack, encode, decode };
+  /** A whole set (name + segments in running order) as one self-contained link: works with no server at all. */
+  async function encodeSet(set) {
+    const obj = { v: 1, n: set.name || 'Set', t: Date.now(), s: set.segments.map(pack) };
+    const json = new TextEncoder().encode(JSON.stringify(obj));
+    if (typeof CompressionStream !== 'undefined') return 'z' + toB64url(await pipe(json, new CompressionStream('deflate-raw')));
+    return 'j' + toB64url(json);
+  }
+  async function decodeSet(text) {
+    const kind = text[0], bytes = fromB64url(text.slice(1));
+    let json;
+    if (kind === 'z') {
+      if (typeof DecompressionStream === 'undefined') throw new Error('Please update your phone/browser to open this link (iOS 16.4 or newer).');
+      json = await pipe(bytes, new DecompressionStream('deflate-raw'));
+    } else json = bytes;
+    const o = JSON.parse(new TextDecoder().decode(json));
+    if (!o || o.v !== 1 || !Array.isArray(o.s)) throw new Error('Unsupported link version');
+    return { name: o.n, made: o.t || null, segments: o.s.map(unpack) };
+  }
+
+  root.SFShare = { pack, unpack, encode, decode, encodeSet, decodeSet };
 })(typeof window !== 'undefined' ? window : globalThis);

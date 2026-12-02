@@ -291,6 +291,9 @@
         <div class="share-sec"><b>Dancer portal</b> <span class="muted small">· view only, for phones</span>
           <p class="muted small">One private link for the whole set. Dancers open it on their phone, tap their name and see every segment's formations — always the latest version. No account, and nobody can edit through it.</p>
           <div id="portalBox">${link ? '' : '<button class="filled" id="portalMake">Get the dancer link</button>'}</div></div>
+        ${C.setData ? `<div class="share-sec"><b>Copy link</b> <span class="muted small">· works even if the cloud is down</span>
+          <p class="muted small">The formations of every segment are packed into the link itself, so it opens anywhere, any time, with no sign-in and no server. It’s a snapshot: after changes, make a new one. Best as a backup to the live link above.</p>
+          <div id="copyBox"><button class="tonal" id="copyMake">Make a copy link</button></div></div>` : ''}
         <div class="acct-msg">${esc(msg)}</div>
         ${mine || (t && t.admin) ? '<div class="modal-actions"><button class="tonal danger-txt" id="shareDelete">Delete from cloud…</button></div>' : ''}`;
       $('#shareTeam').onclick = () => { m.classList.add('hidden'); openAccount(); };
@@ -305,6 +308,21 @@
         $('#portalOpen').onclick = () => window.open(url, '_blank');
         $('#portalReset').onclick = async () => { if (!confirm('Make a new dancer link? The old link stops working, so send the new one to your dancers.')) return; try { show(await call('portalLink', { id, reset: true })); } catch (e) { draw(e.message); } };
         $('#portalOff').onclick = async () => { if (!confirm('Turn off the dancer link? It stops working until you make a new one.')) return; try { await call('portalStop', id); draw('The dancer link is off.'); } catch (e) { draw(e.message); } };
+      };
+      const cm = $('#copyMake');
+      if (cm) cm.onclick = async () => {
+        cm.disabled = true; cm.textContent = 'Packing the set…';
+        try {
+          const data = await call('setData', id);
+          const url = `${portalBase()}#S=${await SFShare.encodeSet(data)}`;
+          $('#copyBox').innerHTML = `<div class="portal-link"><input type="text" readonly id="copyUrl"><button class="filled" id="copyCopy">Copy</button></div>
+            <div class="muted small" style="margin-top:6px">${data.segments.length} segment${data.segments.length === 1 ? '' : 's'} · link is ${url.length.toLocaleString()} characters${url.length > 2800 ? ' (too long for a QR code — send it in a message)' : ''} · <button class="text-btn" id="copyOpen">Open</button></div>
+            ${url.length <= 2800 ? '<canvas id="copyQr" style="width:130px;height:130px;margin-top:8px;border-radius:8px"></canvas>' : ''}`;
+          $('#copyUrl').value = url;
+          $('#copyCopy').onclick = async () => { await navigator.clipboard.writeText(url); toast('Copy link copied.'); };
+          $('#copyOpen').onclick = () => window.open(url, '_blank');
+          if ($('#copyQr')) { try { drawQr($('#copyQr'), url); } catch { $('#copyQr').remove(); } }
+        } catch (e) { cm.disabled = false; cm.textContent = 'Make a copy link'; draw(e.message); }
       };
       if (link) show(link);
       else $('#portalMake').onclick = async () => { try { show(await call('portalLink', { id })); } catch (e) { draw(/portal_link|function|permission denied/i.test(e.message) ? 'Your cloud project needs the latest set-up script: run cloud/schema.sql again in Supabase.' : e.message); } };
