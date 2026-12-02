@@ -170,7 +170,9 @@ function normalizeProject(p) {
       start: Math.max(0, Number(c.start) || 0), duration: Math.max(0.1, Number(c.duration) || 1), offset: Math.max(0, Number(c.offset) || 0), mirror: !!c.mirror,
       mirrorFor: c.mirrorFor && typeof c.mirrorFor === 'object' ? Object.fromEntries(Object.entries(c.mirrorFor).map(([k, v]) => [String(k), !!v])) : {},
       mirrorRanges: Array.isArray(c.mirrorRanges) ? c.mirrorRanges.filter((r) => r && Array.isArray(r.ids) && Number(r.end) > Number(r.start))
-        .map((r) => ({ id: String(r.id || uid()), ids: r.ids.map(String), start: Number(r.start), end: Number(r.end) })) : []
+        .map((r) => ({ id: String(r.id || uid()), ids: r.ids.map(String), start: Number(r.start), end: Number(r.end) })) : [],
+      turns: Array.isArray(c.turns) ? c.turns.filter((r) => r && Array.isArray(r.ids) && Number.isFinite(Number(r.at)) && Number.isFinite(Number(r.deg)))
+        .map((r) => ({ id: String(r.id || uid()), ids: r.ids.map(String), at: Number(r.at), deg: ((Number(r.deg) % 360) + 360) % 360 })) : []
     })) : [],
     audio: null
   };
@@ -1724,6 +1726,12 @@ function renderChoreoTrack() {
       m.title = `Mirrored ${fmtT(r.start)} – ${fmtT(r.end)}: ${r.ids.map((id) => (project.dancers.find((d) => d.id === id) || {}).name).filter(Boolean).join(', ')}`;
       b.appendChild(m);
     }
+    for (const r of c.turns || []) {
+      const m = document.createElement('div'); m.className = 'turn-tick';
+      m.style.left = `${Math.max(0, r.at) * pps}px`;
+      m.title = `${r.at <= 0 ? 'Whole move' : 'Turn at ' + fmtT(c.start + r.at)}: face ${facingName(r.deg).replace(/^The /, 'the ')} · ${r.ids.map((id) => (project.dancers.find((d) => d.id === id) || {}).name).filter(Boolean).join(', ')}`;
+      b.appendChild(m);
+    }
     b.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       e.stopPropagation();
@@ -1793,6 +1801,37 @@ function choreoMirrorAt(a, id, t) {
   }
   return base ? 1 - flip : flip;
 }
+/** Turning a dancer during a move: a placement's `turns` are { ids, at (seconds from the placement's start), deg }.
+    deg is the way they face: 0 = the audience, 90 = stage left (their left), 180 = upstage, 270 = stage right.
+    A turn holds until the next one; the dancer turns over TURN_BLEND seconds the shorter way round. */
+const TURN_BLEND = 0.4;
+function angDiff(a, b) { return ((b - a) % 360 + 540) % 360 - 180; }
+function turnsFor(a, id) { return (a.turns || []).filter((r) => r.ids.includes(id)).sort((x, y) => x.at - y.at); }
+/** The way a dancer faces in this placement at time t, in degrees (0 = the audience). */
+function choreoFacingAt(a, id, t) {
+  const rel = t - a.start;
+  let deg = 0;
+  for (const r of turnsFor(a, id)) {
+    if (r.at > rel) break;
+    const k = r.at <= 0 ? 1 : Math.min(1, (rel - r.at) / TURN_BLEND);
+    const s = k * k * (3 - 2 * k);
+    deg += angDiff(deg, r.deg) * s;
+  }
+  return deg;
+}
+/** The turn a dancer has at exactly this moment of the placement (within a frame), if any. */
+function turnAtTime(a, id, t) { return turnsFor(a, id).find((r) => Math.abs(a.start + Math.max(0, r.at) - t) < 0.02) || null; }
+const FACINGS = [
+  [-1, -1, 'Upstage, toward stage right', 'Back right'], [0, -1, 'Upstage (back to the audience)', 'Back'], [1, -1, 'Upstage, toward stage left', 'Back left'],
+  [-1, 0, 'Stage right (their right)', 'Stage right'], null, [1, 0, 'Stage left (their left)', 'Stage left'],
+  [-1, 1, 'Front, toward stage right', 'Front right'], [0, 1, 'The audience', 'Front'], [1, 1, 'Front, toward stage left', 'Front left']
+];
+function facingName(deg, short) {
+  deg = ((Math.round(deg) % 360) + 360) % 360;
+  const f = FACINGS.find((x) => x && ((Math.round(Math.atan2(x[0], x[1]) * 180 / Math.PI) + 360) % 360) === deg);
+  return f ? f[short ? 3 : 2] : `${deg}°`;
+}
+
 /** The placement (move clip on the timeline) a dancer performs at time t, or null. */
 function choreoAt(id, t = state.time) {
   return project.choreo.find((a) => t >= a.start && t < a.start + a.duration && a.dancerIds.includes(id)) || null;
@@ -1800,7 +1839,7 @@ function choreoAt(id, t = state.time) {
 function choreoKey() {
   const t = state.time;
   return project.choreo.filter((a) => t >= a.start && t < a.start + a.duration).map((a) => a.id).join(',') + '|' +
-    [...state.selected].map((id) => (isOffStage(id, t) ? 'o' : 'i')).join('');
+    [...state.selected].map((id) => { const a = choreoAt(id, t); return (isOffStage(id, t) ? 'o' : 'i') + (a && a.turns && a.turns.length ? Math.round(choreoFacingAt(a, id, t) / 45) : ''); }).join('');
 }
 /** Give the selected dancers a different move (or none) at the playhead, keeping the same section of music. */
 function setDancersChoreo(ids, clipId, mirror) {
@@ -1867,8 +1906,100 @@ function renderChoreoProps(el, sel) {
   if (sel.length > 1 && onIds.length > 1) row(`All ${onIds.length} on stage`, onIds, false);
   for (const d of sel) row(d.name, [d.id], isOffStage(d.id));
   el.appendChild(rows);
+  renderFacing(el, sel);
   renderMirrorStretches(el, sel);
   el.appendChild(howTo('Who can do choreo?', 'Each dancer on stage can do any move clip, mirrored or not. Dancers off the stage area (more than ' + offStageMargin() + ' ' + project.stage.unit + ' past the edge, e.g. in the wings) never do choreo; the move fades out as they walk off and back in as they walk on.'));
+}
+
+/** The turns for the part of placement a after time T (when it's split there): each dancer keeps the way they face at T. */
+function splitTurns(a, T) {
+  const rel = T - a.start, out = [];
+  for (const id of new Set((a.turns || []).flatMap((r) => r.ids))) {
+    const deg = ((Math.round(choreoFacingAt(a, id, T)) % 360) + 360) % 360;
+    if (deg) out.push({ id: uid(), ids: [id], at: 0, deg });
+  }
+  for (const r of a.turns || []) if (r.at > rel + 1e-6) out.push({ ...r, id: uid(), ids: [...r.ids], at: r.at - rel });
+  return out;
+}
+/** Turn the selected dancers to face another way during their move, from the start of the move or from the playhead. */
+function renderFacing(el, sel) {
+  const t = state.time;
+  const ids = sel.map((d) => d.id).filter((id) => !isOffStage(id, t) && choreoAt(id, t));
+  const nameOf = (id) => (project.dancers.find((d) => d.id === id) || {}).name || '?';
+  const box = document.createElement('div'); box.className = 'face-box';
+  box.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: 'Facing' }));
+  if (!ids.length) {
+    box.appendChild(Object.assign(document.createElement('div'), { className: 'muted small', textContent: 'Put the playhead where the selected dancers are doing a move clip, then pick which way they face.' }));
+    el.appendChild(box); return;
+  }
+  const from = state.turnFrom || 'start';
+  const seg = document.createElement('div'); seg.className = 'seg face-from';
+  for (const [k, label, tip] of [['start', 'Whole move', 'Face this way for the whole move (later turns still apply)'], ['here', 'From here', 'Turn at the playhead and stay that way until the next turn or the end of the move']]) {
+    const b = btn(label, () => { state.turnFrom = k; renderSelectionProps(); }, { cls: from === k ? 'on' : '', title: tip });
+    seg.appendChild(b);
+  }
+  box.appendChild(seg);
+  const flip = project.stage.audience === 'top' ? -1 : 1;
+  const cur = ids.map((id) => { const a = choreoAt(id, t); return ((Math.round(choreoFacingAt(a, id, t)) % 360) + 360) % 360; });
+  const grid = document.createElement('div'); grid.className = 'face-grid';
+  FACINGS.forEach((f, n) => {
+    if (!f) {
+      const c = document.createElement('div'); c.className = 'face-me';
+      c.textContent = ids.length === 1 ? '●' : String(ids.length);
+      c.title = ids.length === 1 ? nameOf(ids[0]) : ids.map(nameOf).join(', ');
+      grid.appendChild(c); return;
+    }
+    // screen arrow → stage direction (stage +y is toward the audience; the 2D view is turned 180° when the audience is at the top)
+    const deg = ((Math.round(Math.atan2(f[0] * flip, f[1] * flip) * 180 / Math.PI)) + 360) % 360;
+    const b = btn('', () => setFacing(ids, deg, from), { cls: 'face-btn' + (cur.every((c) => c === deg) ? ' on' : cur.includes(deg) ? ' part' : ''), title: `Face ${facingName(deg).replace(/^The /, 'the ')}` });
+    b.innerHTML = `<svg viewBox="-10 -10 20 20" width="16" height="16"><path d="M0 -7 L5 1 L1.6 1 L1.6 7 L-1.6 7 L-1.6 1 L-5 1 Z" fill="currentColor" transform="rotate(${Math.atan2(f[0], -f[1]) * 180 / Math.PI})"/></svg>`;
+    grid.appendChild(b);
+  });
+  const wrap = document.createElement('div'); wrap.className = 'face-wrap';
+  const side = document.createElement('div'); side.className = 'muted small';
+  side.textContent = (from === 'start' ? 'Pick the way to face for their whole move. ' : `Pick the way to turn at ${fmtT(t)}. `) + 'Arrows match the stage view: ↓ is toward the audience.';
+  wrap.append(grid, side);
+  box.appendChild(wrap);
+  // turns that involve the selected dancers
+  const plac = [...new Set(ids.map((id) => choreoAt(id, t)))];
+  const list = [];
+  for (const a of plac) for (const r of a.turns || []) if (r.ids.some((id) => ids.includes(id))) list.push({ a, r });
+  if (list.length) {
+    const ul = document.createElement('div'); ul.className = 'mir-list';
+    for (const { a, r } of list.sort((x, y) => x.a.start + x.r.at - y.a.start - y.r.at)) {
+      const it = document.createElement('div'); it.className = 'mir-item face-item';
+      it.innerHTML = '<button class="go"></button><button class="x" title="Remove this turn">✕</button>';
+      it.querySelector('.go').textContent = `${r.at <= 0 ? 'Whole move' : fmtT(a.start + r.at)} → ${facingName(r.deg, true)} · ${r.ids.map(nameOf).join(', ')}`;
+      it.querySelector('.go').title = `Go to this turn (face ${facingName(r.deg).replace(/^The /, 'the ')})`;
+      it.querySelector('.go').onclick = () => setTime(a.start + Math.max(0, r.at) + 0.01);
+      it.querySelector('.x').onclick = () => mutate(() => { a.turns = a.turns.filter((x) => x !== r); });
+      ul.appendChild(it);
+    }
+    box.appendChild(ul);
+  }
+  el.appendChild(box);
+}
+/** Set which way these dancers face in their move: for the whole move (from = 'start') or from the playhead on. */
+function setFacing(ids, deg, from) {
+  const t = state.time;
+  mutate(() => {
+    for (const id of ids) {
+      const a = choreoAt(id, t);
+      if (!a) continue;
+      const at = from === 'start' ? 0 : Math.round(Math.max(0, t - a.start) * 1000) / 1000;
+      a.turns = (a.turns || []).map((r) => {
+        if (!r.ids.includes(id) || Math.abs(r.at - at) > 0.02 && !(at === 0 && r.at <= 0)) return r;
+        return { ...r, ids: r.ids.filter((x) => x !== id) };            // replace this dancer's turn at the same moment
+      }).filter((r) => r.ids.length);
+      const prev = choreoFacingAt({ ...a, turns: (a.turns || []).filter((r) => r.at < at - 0.02) }, id, a.start + at);
+      if (at > 0 && Math.abs(angDiff(prev, deg)) < 1) continue;          // already facing that way here
+      if (at === 0 && deg === 0) continue;                                // facing the audience is the default
+      const same = a.turns.find((r) => Math.abs(r.at - at) <= 0.02 && r.deg === deg);
+      if (same) same.ids.push(id); else a.turns.push({ id: uid(), ids: [id], at, deg });
+    }
+  });
+  flashNote(`${ids.length === 1 ? (project.dancers.find((d) => d.id === ids[0]) || {}).name : `${ids.length} dancers`} face ${facingName(deg).replace(/^The /, 'the ')}${from === 'start' ? ' for the whole move' : ' from ' + fmtT(t)}`);
+  if (window.StageChoreo) window.StageChoreo.render();
 }
 
 /** Mirror the selected dancers' move for part of the time only (the placement stays one piece). */
@@ -3064,10 +3195,11 @@ function applyAutoRoute(plan) {
       pl.dancerIds = pl.dancerIds.map(mapId);
       if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m]));
       for (const r of pl.mirrorRanges || []) r.ids = r.ids.map(mapId);
+      for (const r of pl.turns || []) r.ids = r.ids.map(mapId);
     };
     if (a.start >= T - 1e-6) remap(a);
     else if (a.start + a.duration > T + 1e-6) {
-      const b = { ...a, id: uid(), start: T, offset: (a.offset || 0) + (T - a.start), duration: a.start + a.duration - T, dancerIds: [...a.dancerIds], mirrorFor: { ...(a.mirrorFor || {}) }, mirrorRanges: (a.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })) };
+      const b = { ...a, id: uid(), start: T, offset: (a.offset || 0) + (T - a.start), duration: a.start + a.duration - T, dancerIds: [...a.dancerIds], mirrorFor: { ...(a.mirrorFor || {}) }, mirrorRanges: (a.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })), turns: splitTurns(a, T) };
       a.duration = T - a.start;
       remap(b); add.push(b);
     }
@@ -3138,10 +3270,10 @@ function relabelFrom(T, take, skipDraftId) {
   const add = [];
   for (const c of project.choreo) {
     if (!c.dancerIds.some((id) => mapId(id) !== id)) continue;
-    const remap = (pl) => { pl.dancerIds = pl.dancerIds.map(mapId); if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m])); for (const r of pl.mirrorRanges || []) r.ids = r.ids.map(mapId); };
+    const remap = (pl) => { pl.dancerIds = pl.dancerIds.map(mapId); if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m])); for (const r of pl.mirrorRanges || []) r.ids = r.ids.map(mapId); for (const r of pl.turns || []) r.ids = r.ids.map(mapId); };
     if (c.start >= T - 1e-6) remap(c);
     else if (c.start + c.duration > T + 1e-6) {
-      const b = { ...c, id: uid(), start: T, offset: (c.offset || 0) + (T - c.start), duration: c.start + c.duration - T, dancerIds: [...c.dancerIds], mirrorFor: { ...(c.mirrorFor || {}) }, mirrorRanges: (c.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })) };
+      const b = { ...c, id: uid(), start: T, offset: (c.offset || 0) + (T - c.start), duration: c.start + c.duration - T, dancerIds: [...c.dancerIds], mirrorFor: { ...(c.mirrorFor || {}) }, mirrorRanges: (c.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })), turns: splitTurns(c, T) };
       c.duration = T - c.start; remap(b); add.push(b);
     }
   }
@@ -3748,7 +3880,7 @@ window.__stageflow = {
   skillOf, hasBeats, beatAt, timeOfBeat, countLabel, countOf, phraseIndexes, parseCount, fmtT, updateTimeDisplay,
   mutate, pause, play, togglePlay, renderAll, showView, saveProject, newProject, confirmDiscard, defaultProject, normalizeProject, exportPng,
   askText, formations, activeFormation, panelFormationIndex, timelineDuration, fmtTime, fmtNum, uid, ICONS, btn, setLeftTab, setPanel, setVolume,
-  removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, dancerLook, layerChoreo, blockIndexAt,
+  removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, dancerLook, layerChoreo, blockIndexAt,
   drawStage: () => drawStage(), saveNotice,
   renderChoreoUI: () => window.StageChoreo && window.StageChoreo.render()
 };

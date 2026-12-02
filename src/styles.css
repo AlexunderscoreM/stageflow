@@ -792,3 +792,17 @@ details.how p { margin: 6px 0 0; line-height: 1.45; }
 #mirrorChip.explain { flex-wrap: wrap; max-width: min(560px, 92%); white-space: normal; row-gap: 4px; }
 #mirrorChip.explain .mir-explain { flex-basis: 100%; font-size: 11.5px; }
 .dancer.lbl-hide .dname { display: none; }
+
+/* Choreo → Facing: turn a dancer during their move */
+.face-box { margin: 10px 0 4px; }
+.face-from { margin: 4px 0 8px; }
+.face-wrap { display: flex; gap: 10px; align-items: center; }
+.face-wrap > .muted { flex: 1; }
+.face-grid { display: grid; grid-template-columns: repeat(3, 30px); grid-template-rows: repeat(3, 30px); gap: 3px; flex: none; }
+.face-btn { display: flex; align-items: center; justify-content: center; border-radius: 8px; background: var(--surface-2); color: #c4c7c5; border: 1px solid transparent; }
+.face-btn:hover { color: var(--text); background: rgba(255,255,255,.08); }
+.face-btn.on { background: rgba(168,199,250,.18); color: var(--primary); }
+.face-btn.part { border: 1px dashed var(--muted); color: var(--text); }
+.face-me { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(255,255,255,.06); font-size: 10px; font-weight: 600; color: var(--muted); overflow: hidden; }
+.face-item { background: rgba(168,199,250,.1); }
+.tl-clip .turn-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fde293; pointer-events: none; }

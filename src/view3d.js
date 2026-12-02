@@ -340,7 +340,9 @@ function animate(dtReal) {
     rec.root.position.set(p.x, 0, p.y);
 
     const performing = activeChoreo(d.id, t);
-    const targetYaw = speed > 0.15 && !performing ? Math.atan2(vx, vz) : 0;
+    // during a move they face the way set for it (the audience unless turned); otherwise the way they walk
+    const faceDeg = performing && !performing.a.layer && api.choreoFacingAt ? api.choreoFacingAt(performing.a, d.id, t) : 0;
+    const targetYaw = speed > 0.15 && !performing ? Math.atan2(vx, vz) : faceDeg * Math.PI / 180;
     rec.yaw += angleTo(rec.yaw, targetYaw) * Math.min(1, dtReal * 9);
     rec.body.rotation.y = rec.yaw;
 
