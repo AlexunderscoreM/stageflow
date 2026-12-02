@@ -235,7 +235,7 @@ body.platform-darwin #btnMenu, body.platform-web #btnMenu { display: none; }
 #stageStatus .arrow-r { color: var(--primary); }
 .chip-dot { width: 8px; height: 8px; border-radius: 50%; background: #81c995; }
 .chip-dot.moving { background: #fdd663; }
-#stageHint { top: 12px; right: 12px; max-width: 45%; white-space: normal; text-align: right; color: var(--muted); font-size: 12px; opacity: 0; transition: opacity .2s; }
+#stageHint { top: 52px; right: 12px; max-width: 45%; white-space: normal; text-align: right; color: var(--muted); font-size: 12px; opacity: 0; transition: opacity .2s; }
 #stageHint.show { opacity: 1; }
 
 /* ---------- timeline ---------- */
@@ -734,3 +734,36 @@ body.has-drafts #tlContent { height: 198px; }
 .mir-item .x { padding: 4px 8px; color: var(--muted); }
 .tl-clip { overflow: hidden; }
 .tl-clip .mir-stripe { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(197,138,249,.55) 0 4px, rgba(197,138,249,.2) 4px 8px); pointer-events: none; }
+
+/* ---- UI reorganisation: folds, popover, submenus, how-to notes ---- */
+details.fold > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before { content: '›'; display: inline-block; width: 10px; color: var(--muted); transition: transform .15s; font-size: 14px; }
+details.fold[open] > summary::before { transform: rotate(90deg); }
+details.fold.card > summary.card-title { margin-bottom: 0; }
+details.fold.card[open] > summary.card-title { margin-bottom: 10px; }
+.fold-note { font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); opacity: .8; margin-left: auto; font-size: 11px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-card .card-title .badge { margin-left: 8px; }
+details.fold.sub { border-top: 1px solid rgba(255,255,255,.07); margin-top: 10px; padding-top: 8px; }
+details.fold.sub > summary { font-size: 13px; font-weight: 500; color: var(--text); padding: 2px 0; }
+details.fold.sub[open] > summary { margin-bottom: 8px; }
+.appearance .block + .block { margin-top: 4px; }
+.appearance .block .sub-title:first-child { margin-top: 0; }
+details.how { margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
+details.how > summary { cursor: pointer; color: var(--primary); font-size: 12px; width: fit-content; }
+details.how > summary::marker { font-size: 10px; }
+details.how p { margin: 6px 0 0; line-height: 1.45; }
+#btnDisplay { top: 12px; right: 12px; cursor: pointer; pointer-events: auto; z-index: 7; font-size: 12px; color: var(--text); padding: 5px 12px; }
+#btnDisplay.on { background: rgba(168,199,250,.2); color: var(--primary); }
+.pop { position: absolute; top: 50px; right: 12px; width: 250px; background: #2a2b2e; border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.45); z-index: 9; pointer-events: auto; }
+.pop .pop-title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 8px; }
+.pop .switch { margin: 6px 0; }
+.ctx-menu.sub { z-index: 1001; }
+.ctx-menu button.has-sub kbd { font-size: 14px; }
+.ctx-menu button.has-sub.open { background: rgba(168,199,250,.14); }
+.tb-btn.tb-primary { background: rgba(168,199,250,.16); color: var(--primary); }
+.tb-btn.tb-primary:hover:not(:disabled) { background: rgba(168,199,250,.26); color: var(--primary); }
+#leftPanel { overflow-x: hidden; }
+.add-row { flex-wrap: wrap; }
+#choreoQuality { flex: 1 1 100px; }
+.panel .switch span { white-space: normal; }

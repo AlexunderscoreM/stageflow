@@ -32,8 +32,16 @@ A desktop app for designing dance formations synced to music. Built with Electro
 - In 2D you can **colour dancers by skill, height or gender** (Stage tab → View) to help with placement, with a legend on stage.
 
 ### Editor
-- **Panels:** a vertical icon rail on the left with **Dancers**, **Arrange**, **Stage**, **Music** and **Choreo**. Click the active icon (or ✕) to fold the panel away. The right **Properties** panel can be closed too, and the title-bar buttons toggle both panels.
-- **Dancers tab:** add, rename and remove dancers. Select one or more (click, Shift/Ctrl-click, or drag a box on stage), then set their **colour** (palette or custom) and **shape** (circle, square, triangle, diamond, hexagon, star) right under the list.
+- **Where everything is:**
+  - **Top bar:** ☰ menu, Dashboard, **Save / Undo / Redo**, the **2D · 3D · Split** switch, then **Dancer view** and **Export & share**, the panel toggles, your account and **?** help.
+  - **☰ menu** (same on desktop and web), grouped into **File** (dashboard, new, open, save, *Import ▸* music / PDF formations / dance video, export & share, dancer preview), **Edit** (undo, redo), **View** (*Stage view ▸* 2D / 3D / Split, show or hide each panel) and **Help**.
+  - **Left panel = tools for building the segment.** Pick one on the icon strip: **Dancers**, **Arrange**, **Stage**, **Music**, **Choreo**. Click the active icon (or ✕) to fold it away.
+  - **Right panel = Properties of what you're on:** **Formation** (name, timing, auto route), **Layers** for this formation, and **Selected dancers** with foldable groups: *Colour & shape*, *Profile* (gender, skill, height), *Path into this formation* and *Choreo*. Folds remember whether you left them open.
+  - **On the stage:** the formation chip (top left), **👁 Display** (top right: show names, show paths, snap to the grid, colour dancers by…), and **🏆 Ranking** (bottom left).
+  - **Timeline toolbar:** play controls, **New formation / Delete formation**, then timing options (*Push later formations*, *Snap*, *Show seconds or counts*), volume and zoom.
+  - **Right-click almost anything:** a dancer or empty spot on stage, a dancer in the list, a formation block, a draft bar, a move clip, or empty timeline. Longer menus are grouped with headings, and related choices open to the side (▸), e.g. *Paste ▸*, *Line up ▸*, *Rotate ▸*, *Reset to ▸*, *Swap these two ▸*, *Path in ▸*, *Auto route ▸*.
+  - Longer explanations sit behind small *How it works* links so the panels stay short.
+- **Dancers tab:** add, rename and remove dancers (or right-click one), select one or more (click, Shift/Ctrl-click, or drag a box on stage), and give names from a roster. Their **colour** (palette or custom), **shape** (circle, square, triangle, diamond, hexagon, star) and profile are in **Properties → Selected dancers**.
 - **Arrange tab:**
   - **Rotate** a group around the center of the selection, or the **whole formation** when nobody is selected:
     - drag the round handle above any selected group,
@@ -43,6 +51,8 @@ A desktop app for designing dance formations synced to music. Built with Electro
     - With *Snap dancers to grid* on, rotated dancers land on grid points (hold **Alt** while dragging to place them freely).
   - **Rotate in:** this formation, this and all later formations, or every formation. Each formation turns around its own group center.
   - mirror, line up, space evenly and center tools
+  - **Auto route** into this formation or through the whole segment
+  - your **Mirror partners** setting
 - **Editing while dancers move:** with the playhead in the striped (moving) part of a block, each dancer's end spot shows as a dashed outline. Everything you do there changes the formation they're moving into: drag a moving dancer and they **land exactly where you let go**; drag a dashed outline to nudge it; or use W A S D, rotate or the Arrange tools.
 - **Auto route** (Properties → *Auto route*, or right-click a formation): StageFlow decides who goes to which spot of the formation so the total travel from the previous formation is as short as possible. That's an exact optimum, and the straight paths never cross. The formation's shape doesn't change; only who stands where. Dancers who trade spots trade their **whole track for the rest of the segment**: spots, paths, formation layers and move clips (a clip running across the change is split there). With dancers selected, only they trade. *Auto route the whole segment* does every formation in turn. The note shows the saving, and one Ctrl+Z undoes it.
 - **View ranking** (🏆 *Ranking*, bottom-left of the stage): scores each dancer over the segment by how much of the time they spend in view, and ranks them against each other.
@@ -59,19 +69,19 @@ A desktop app for designing dance formations synced to music. Built with Electro
   - The bar's **tick box** switches between the draft and the original for that stretch.
   - **When a draft ends**, everyone carries on along the original timeline. A dancer standing on an original spot takes over that spot's track (its later spots, paths, layers and move clips). If the spots differ, each original spot goes to the closest dancer. Right-click the bar → *Re-match dancers after the draft* after more edits.
   - **Keep this draft** makes it the real timeline. **Delete draft** brings the original back. Drafts are saved with the segment.
-- **Right-click a formation block** for a grouped menu: Formation (go to, rename, duplicate, new after), Copy & paste, Spots (reset to previous/next, auto route, mirror), Draft, and Delete.
+- **Right-click a formation block** for a grouped menu: Formation (go to, rename, duplicate, new after), Copy & paste, Everyone in it (mirror, flip, reset to ▸, auto route), Draft, and Delete.
 - **Mirror partners:** move someone who has a partner at the same depth on the other side of center, and StageFlow asks *"Mirror this for …?"*. Choose **Mirror** (or press **Tab**), **Always** (do it automatically from now on) or ✕ (stop asking). **Tab** mirrors your latest move for the partner any time, even when the prompt is switched off or has faded. You can change this any time in Arrange → *Mirror partners*.
 - **Timeline scrolling:** scroll the timeline during playback and it stays where you put it; it follows the playhead again when the playhead comes back into view, or when you press play or click the timeline.
 - **Saving:** a small notice confirms every save ("Saved to StageFlow Cloud — your team has it · everything's up to date"), or explains what went wrong. StageFlow **auto-saves every 5 minutes** when there are unsaved changes; a brand-new segment file needs one Ctrl+S first to choose where it goes.
 - **Dancer view** (top bar): opens this segment exactly as a dancer sees it on their phone (view only: pick a name, follow their spots, audience or dancer perspective). For a whole set, use the set's dancer link (set card → Share → Get the dancer link).
 - **Copy & paste:** select dancers and press **Ctrl+C** (⌘C on Mac) to copy their spots; with nobody selected it copies the whole formation. Go to any formation, in this segment or another segment or set, and press **Ctrl+V**. **Ctrl+Shift+V** pastes it as a new formation, and **Ctrl+D** duplicates the current formation. Copied dancers are matched by name (or roster member); ones the segment doesn't have yet are added and wait in the wings in the other formations.
-- **Right-click** the stage or a formation block on the timeline for: copy, paste, paste mirrored, paste as a new formation, **reset to the previous or next formation** (the selected dancers, or everyone), mirror left ↔ right, flip front ↔ back, swap two dancers (in this formation, or from here to the end of the segment), duplicate, new formation after, rename and delete.
-- **Layers (Properties → Layers in this formation):** a layer is a group of dancers that is different **in one formation only**.
+- **Right-click the stage** for: *Copy & paste* (copy, *Paste ▸* here / mirrored / as a new formation); *Move* the selected dancers or everyone (mirror, flip, *Line up ▸*, *Rotate ▸*, *Reset to ▸* the previous or next formation, *Swap these two ▸* in this formation or to the end, *Path in ▸*, *Auto route ▸*); shortcuts to the selected dancers' colour, profile, choreo or a new layer; and the *Formation* (duplicate, new after, rename, draft, delete).
+- **Layers (Properties → Layers):** a layer is a group of dancers that is different **in one formation only**.
   - Select dancers, then *New layer from N selected*.
   - Give the layer a **colour** (a costume or prop change) and/or a **shape**, or a different **move clip** in 3D (their own choreo for that section; it plays from the start of the block's move-in until the block ends, optionally mirrored).
   - Hide a layer with its dot, rename it by double-clicking, or change who is in it (*Set to selection*, *+ / − selected*).
   - The timeline block shows how many layers it has. Layers show up in 2D, 3D, video, PDF, teach mode and the phone viewer.
-- **Stage:** width and depth (feet or meters), columns, rows and subdivisions, and which side the audience is on. *Call out spots in* switches between **markers** and distance.
+- **Stage:** width and depth (feet or meters), columns, rows and subdivisions, and which side the audience is on. *Call out spots in* switches between **markers** and distance. *Movement* sets how dancers travel (smooth or linear).
 - **Music:** MP3, M4A, WAV, AAC, OGG/Opus, FLAC, or the sound from an MP4/MOV, with a waveform on the timeline. Load it with the button, or drop the file onto the Music card or the timeline's music row. The audio is saved with the segment. Apple Lossless (ALAC) M4A files can't be played by browsers; StageFlow says so and explains how to convert them to an AAC version.
 - **Tapped beats (Music tab → Beats):**
   - Press **Tap beats**; the music plays, and you hit **Space** on every beat (Enter or Esc to finish).
@@ -129,7 +139,7 @@ Spots everywhere in StageFlow (properties panel, PDF, teach mode, phone viewer) 
 
 For example, **(−2, 1½)** reads "2 markers left of center · 1½ markers from the front". Switch *Stage → Call out spots in* to **Distance** for feet or meters, e.g. (−4, 6) = 4 ft left of center, 6 ft from the front.
 
-### Export (Export button or Ctrl + E)
+### Export & share (top-right button or Ctrl + E)
 - **Video:** plays the segment in real time with its music and records it as MP4 (or WebM), at 720p or 1080p, for the whole segment or only the current formation. Choose the **view**:
   - **2D stage:** the audience's view (audience at the bottom), or the dancers' view (from the stage, turned round).
   - **3D:** Audience, Judges, Top (bird's-eye), Side, your **★ saved view**, or the camera exactly as it is in the 3D view right now.

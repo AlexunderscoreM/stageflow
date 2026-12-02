@@ -15,8 +15,6 @@
     <div class="crumbs editor-only"><span id="crumbSet"></span><span class="crumb-sep">›</span><span id="crumbSeg"></span></div>
     <div class="tb-group nodrag editor-only">
       <button id="btnSave" class="tb-btn" data-icon="save" title="Save (Ctrl+S)"><span>Save</span></button>
-      <button id="btnExport" class="tb-btn" data-icon="download" title="Export video, PDF or teach mode (Ctrl+E)"><span>Export</span></button>
-      <button id="btnDancerView" class="tb-btn" data-icon="phone" title="See this segment the way a dancer does on their phone (view only — pick a name, follow their spots)"><span>Dancer view</span></button>
       <button id="btnUndo" class="icon-btn" data-icon="undo" title="Undo (Ctrl+Z)"></button>
       <button id="btnRedo" class="icon-btn" data-icon="redo" title="Redo (Ctrl+Shift+Z)"></button>
     </div>
@@ -28,8 +26,12 @@
     </div>
     <div class="tb-spacer"></div>
     <div class="tb-group nodrag editor-only">
-      <button id="btnToggleLeft" class="icon-btn on" data-icon="panelLeft" title="Show / hide left panel"></button>
-      <button id="btnToggleRight" class="icon-btn on" data-icon="panelRight" title="Show / hide right panel"></button>
+      <button id="btnDancerView" class="tb-btn" data-icon="phone" title="Preview this segment the way a dancer sees it on their phone (view only)"><span>Dancer view</span></button>
+      <button id="btnExport" class="tb-btn tb-primary" data-icon="download" title="Export or share: video, PDF, teach mode, dancer link, image (Ctrl+E)"><span>Export &amp; share</span></button>
+    </div>
+    <div class="tb-group nodrag editor-only">
+      <button id="btnToggleLeft" class="icon-btn on" data-icon="panelLeft" title="Show / hide the tools panel (left)"></button>
+      <button id="btnToggleRight" class="icon-btn on" data-icon="panelRight" title="Show / hide the properties panel (right)"></button>
     </div>
     <button id="btnAccount" class="tb-btn nodrag account-btn" data-icon="cloud" title="StageFlow Cloud"><span id="accountLabel">Sign in</span></button>
     <button id="btnHelp" class="icon-btn nodrag" data-icon="help" title="Help & shortcuts"></button>
@@ -75,11 +77,11 @@
   <main id="workspace" class="left-open right-open">
     <!-- icon rail -->
     <nav id="rail">
-      <button class="rail-btn active" data-tab="dancers" data-icon="users" title="Dancers"></button>
-      <button class="rail-btn" data-tab="arrange" data-icon="shapes" title="Arrange — rotate, mirror & layout tools"></button>
-      <button class="rail-btn" data-tab="stage" data-icon="stage" title="Stage size & divisions"></button>
-      <button class="rail-btn" data-tab="music" data-icon="music" title="Music"></button>
-      <button class="rail-btn" data-tab="choreo" data-icon="skeleton" title="Choreo — skeleton from video"></button>
+      <button class="rail-btn active" data-tab="dancers" data-icon="users" title="Dancers — the people in this segment, and rosters"></button>
+      <button class="rail-btn" data-tab="arrange" data-icon="shapes" title="Arrange — rotate, mirror, line up and route the formation"></button>
+      <button class="rail-btn" data-tab="stage" data-icon="stage" title="Stage — size, grid and how spots are called out"></button>
+      <button class="rail-btn" data-tab="music" data-icon="music" title="Music — song, volume and beats"></button>
+      <button class="rail-btn" data-tab="choreo" data-icon="skeleton" title="Choreo — turn a dance video into move clips for 3D"></button>
       <div class="rail-spacer"></div>
       <button class="rail-btn" id="railCollapse" data-icon="chevronLeft" title="Hide panel"></button>
     </nav>
@@ -102,11 +104,9 @@
           <button id="btnSelectNone" class="text-btn">Clear selection</button>
         </div>
         <ul id="dancerList"></ul>
-        <p class="hint-text">Shift- or Ctrl-click to select several. Double-click a dancer on stage to rename. Use <b>W A S D</b> to move selected dancers.</p>
-        <div id="dancerAppearance"></div>
-        <div class="card" id="dancerProfile"></div>
+        <p class="hint-text">Click to select, Shift/Ctrl-click for several. Right-click a dancer for more. Their colour, shape and profile are in <b>Properties</b> on the right.</p>
         <div class="card" id="rosterCard">
-          <div class="card-title">Roster</div>
+          <div class="card-title">Names from a roster</div>
           <label class="field" style="margin-bottom:8px" title="Which dance style's skill levels this segment shows (stars, colour by skill)"><span>This segment is rated for</span><select id="rateBy"></select></label>
           <div class="roster-row"><select id="rosterSelect"></select><button class="tonal" id="btnApplyRoster">Apply</button></div>
           <label class="switch small" style="margin-top:8px"><input type="checkbox" id="rosterAddMissing" checked /><i></i><span>Add people who aren't in this segment yet</span></label>
@@ -138,7 +138,7 @@
           </div>
         </div>
         <div class="card">
-          <div class="card-title">Divisions</div>
+          <div class="card-title">Grid &amp; markers</div>
           <div class="div-row" title="Vertical lines across the width">
             <span>Columns</span>
             <div class="stepper"><button data-step="-1" data-target="#stCols">−</button><input type="number" id="stCols" min="1" max="64" step="1" /><button data-step="1" data-target="#stCols">+</button></div>
@@ -157,15 +157,11 @@
           <div id="calloutInfo" class="muted small"></div>
         </div>
         <div class="card">
-          <div class="card-title">View</div>
-          <label class="switch"><input type="checkbox" id="optSnap" checked /><i></i><span>Snap dancers to grid</span></label>
-          <label class="switch"><input type="checkbox" id="optNames" checked /><i></i><span>Show names</span></label>
-          <label class="switch"><input type="checkbox" id="optPaths" checked /><i></i><span>Show paths</span></label>
-          <label class="field" style="margin-top:10px"><span>Colour dancers on the 2D stage by</span>
-            <select id="optColorBy"><option value="own">Their colour</option><option value="skill">Skill level</option><option value="height">Height</option><option value="gender">Gender</option></select></label>
-          <label class="field" style="margin-top:10px"><span>Movement feel</span>
+          <div class="card-title">Movement</div>
+          <label class="field"><span>How dancers travel between formations</span>
             <select id="optEasing"><option value="smooth">Smooth (ease in &amp; out)</option><option value="linear">Linear (constant speed)</option></select></label>
         </div>
+        <p class="hint-text">Names, paths, grid snapping and colours on the stage are under <b>Display</b> at the top right of the stage.</p>
       </div>
 
       <!-- Music -->
@@ -180,15 +176,18 @@
           <button id="btnRemoveAudio" class="tonal">Remove</button>
         </div>
         <div class="card">
-          <label class="field"><span>Volume <em id="volumeLabel" class="muted"></em></span><input type="range" id="volume" min="0" max="1" step="0.01" value="1" /></label>
-          <p class="hint-text" style="margin:6px 0 0">Tip: ↑ / ↓ arrow keys change the volume.</p>
+          <label class="field" title="↑ / ↓ arrow keys also change the volume"><span>Volume <em id="volumeLabel" class="muted"></em></span><input type="range" id="volume" min="0" max="1" step="0.01" value="1" /></label>
+
         </div>
         <div class="card" id="beatsCard">
           <div class="card-title">Beats</div>
           <div id="beatsInfo" class="muted small"></div>
           <button id="btnTapBeats" class="filled wide" data-icon="tap"><span>Tap beats</span></button>
           <label class="switch small" style="margin-top:8px"><input type="checkbox" id="tapFromStart" checked /><i></i><span>Start the music from the beginning</span></label>
-          <p class="hint-text" style="margin:8px 0 0">The music plays — press <b>Space</b> on every beat. When a new section starts that isn't on an 8-count, press <b>1</b> (or <b>Shift + Space</b>) on that beat instead: it's tapped as a beat and the counting restarts at “1” there. <b>Enter</b> or <b>Esc</b> when you're done. Taps replace any beats already in that stretch of the song.</p>
+          <details class="how"><summary>How tapping works</summary>
+            <p>The music plays — press <b>Space</b> on every beat. When a new section starts that isn't on an 8-count, press <b>1</b> (or <b>Shift + Space</b>) on that beat instead: it's tapped as a beat and the counting restarts at “1” there. <b>Enter</b> or <b>Esc</b> when you're done. Taps replace any beats already in that stretch of the song.</p>
+          </details>
+          <div class="sub-title">Fix up the beat</div>
           <div class="beat-tools">
             <button class="tonal" id="btnBeatsEven" title="Turn your taps into a perfectly steady beat (same tempo all the way)">Even out</button>
             <button class="tonal" id="btnBeatsFill" title="Even out and continue the beat across the whole song">Fill whole song</button>
@@ -215,7 +214,7 @@
             <option value="best">Best detail</option><option value="fast">Faster</option></select>
         </div>
         <label class="switch small" title="Also tracks all 21 joints of each hand and the head's turn, nod and tilt from close-ups of the hands and face. Takes about twice as long."><input type="checkbox" id="choreoDetail" checked /><i></i><span>Fingers &amp; head (more joints)</span></label>
-        <p class="hint-text" style="margin-top:0">Tips: film the whole body head to feet, one dancer, steady camera, good light. The start and end are trimmed automatically if the dancer walks in or out of frame.</p>
+        <details class="how"><summary>Tips for a good video</summary><p>Film the whole body head to feet, one dancer, steady camera, good light. The start and end are trimmed automatically if the dancer walks in or out of frame.</p></details>
         <div id="choreoAnalyze" class="card hidden">
           <div class="video-box"><video id="choreoVideo" muted playsinline></video><canvas id="choreoOverlay"></canvas></div>
           <div class="progress"><div id="choreoProgress"></div></div>
@@ -230,7 +229,7 @@
           <div id="clipList"></div>
         </div>
         <div class="card">
-          <div class="card-title">On the timeline</div>
+          <div class="card-title">Placed on the timeline</div>
           <div id="choreoAssignments"></div>
         </div>
       </div>
@@ -245,6 +244,15 @@
       <div id="stageStatus" class="chip"></div>
       <div id="rotateChip" class="chip"></div>
       <div id="colorLegend" class="chip"></div>
+      <button id="btnDisplay" class="chip" title="What the 2D stage shows: names, paths, colours, grid snapping">👁 <span>Display</span></button>
+      <div id="displayPop" class="pop hidden">
+        <div class="pop-title">Display</div>
+        <label class="switch"><input type="checkbox" id="optNames" checked /><i></i><span>Show names</span></label>
+        <label class="switch"><input type="checkbox" id="optPaths" checked /><i></i><span>Show paths</span></label>
+        <label class="switch"><input type="checkbox" id="optSnap" checked /><i></i><span>Snap dancers to the grid</span></label>
+        <label class="field" style="margin-top:8px"><span>Colour dancers by</span>
+          <select id="optColorBy"><option value="own">Their colour</option><option value="skill">Skill level</option><option value="height">Height</option><option value="gender">Gender</option></select></label>
+      </div>
       <button id="btnRank" class="chip" title="View ranking: who spends the most time in the judges’ ⊥ and the audience ▼ areas">🏆 <span>Ranking</span></button>
       <div id="rankPanel" class="hidden"></div>
       <button id="tapPad" class="hidden" title="Tap on every beat (or press Space). Right-click, the 1 key or Shift + Space marks a new “1”."><span id="tapCount">0</span><em>Tap · Space</em><small>New “1”: press 1</small><small id="tapOnes"></small><small>Enter / Esc to finish</small></button>
@@ -272,13 +280,21 @@
     <!-- RIGHT: properties -->
     <aside id="rightPanel" class="panel">
       <div class="panel-head"><span>Properties</span><button class="icon-btn sm" id="btnCloseRight" data-icon="x" title="Close panel"></button></div>
-      <div class="card">
-        <div class="card-title">Formation</div>
+      <details class="card fold" data-fold="formation" open>
+        <summary class="card-title">Formation</summary>
         <div id="formationProps"></div>
-      </div>
-      <div class="card">
-        <div class="card-title">Selected dancers</div>
+      </details>
+      <details class="card fold" data-fold="layers">
+        <summary class="card-title">Layers <em class="fold-note" id="layersNote"></em></summary>
+        <div id="layersProps"></div>
+      </details>
+      <div class="card sel-card">
+        <div class="card-title">Selected dancers <span id="selBadge" class="badge"></span></div>
         <div id="selectionProps"></div>
+        <details class="fold sub" data-fold="look" open><summary>Colour &amp; shape</summary><div id="dancerAppearance"></div></details>
+        <details class="fold sub" data-fold="profile"><summary>Profile <em class="fold-note">gender, skill, height</em></summary><div id="dancerProfile"></div></details>
+        <details class="fold sub" data-fold="path" open><summary>Path into this formation</summary><div id="pathProps"></div></details>
+        <details class="fold sub" data-fold="choreo"><summary>Choreo <em class="fold-note">3D moves</em></summary><div id="choreoProps"></div></details>
       </div>
     </aside>
   </main>
@@ -290,8 +306,9 @@
       <span class="time-stack"><span id="timeDisplay">0:00.00</span><span id="timeSub"></span></span>
       <div class="tb-divider"></div>
       <button id="btnAddFormation" class="filled" data-icon="plus" title="Add a new formation after the current one (N)"><span>New formation</span></button>
-      <button id="btnDeleteFormation" class="tonal" data-icon="trash" title="Delete the formation under the playhead"><span>Delete</span></button>
-      <button id="btnImportPdf" class="tonal" data-icon="file" title="Import formations from a PDF slideshow (e.g. exported from Formi)"><span>Import PDF</span></button>
+      <button id="btnDeleteFormation" class="tonal" data-icon="trash" title="Delete the formation under the playhead"><span>Delete formation</span></button>
+      <button id="btnImportPdf" class="hidden" title="Import formations from a PDF slideshow"></button>
+      <div class="tb-divider"></div>
       <label class="switch small" title="When you lengthen or move a formation, later formations move too"><input type="checkbox" id="optRipple" /><i></i><span>Push later formations</span></label>
       <label class="inline-select" title="Round dragged times to this step. Edges also snap to the playhead. Hold Shift while dragging for free timing.">Snap
         <select id="optTimeStep"><option value="0">Off</option><option value="0.01">0.01 s</option><option value="0.05">0.05 s</option><option value="0.1" selected>0.1 s</option><option value="0.25">0.25 s</option><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="beat">Beats</option><option value="half">Half beats</option></select></label>
@@ -432,12 +449,12 @@
     <div class="modal-card">
       <div class="modal-title"><h2>How to use StageFlow</h2><button class="icon-btn sm" data-close="helpModal" data-icon="x"></button></div>
       <ul>
-        <li>The <b>Dashboard</b> lists your sets (shows). Each set holds segments in running order. Click a segment to edit it.</li>
-        <li><b>Copy &amp; paste:</b> select dancers and press <b>Ctrl+C</b> to copy their spots (nobody selected = the whole formation), go to any formation — in this segment or another — and press <b>Ctrl+V</b>. <b>Ctrl+Shift+V</b> pastes as a new formation, <b>Ctrl+D</b> duplicates the formation. Dancers the segment doesn't have yet are added.</li>
-        <li><b>Right-click</b> the stage or a formation block for more: paste mirrored, reset to the previous or next formation, mirror, flip, swap two dancers, duplicate, rename, delete.</li>
+        <li><b>Where things are:</b> the <b>☰ menu</b> has file, view and help commands. The <b>left panel</b> holds the tools for building the segment (Dancers, Arrange, Stage, Music, Choreo — pick one on the icon strip). The <b>right panel</b> shows the properties of what you're on: the formation under the playhead, its layers, and the selected dancers (colour, shape, profile, path, choreo). <b>Export &amp; share</b> is at the top right.</li>
+        <li><b>Right-click</b> anything for its actions: a dancer or empty spot on the stage, a dancer in the list, a formation block, a draft, a move clip, or empty timeline.</li>
         <li><b>Formations</b> are the blocks on the timeline: a striped <b>movement</b> part, then the solid <b>hold</b>. Drag the divider for arrival and the right edge for leaving. Edges snap to the playhead.</li>
-        <li>Select dancers (click, Shift-click, or drag a box) and move them with the mouse or <b>W A S D</b>. Colour, shape and layout tools are in the <b>Arrange</b> tab on the left.</li>
-        <li><b>Choreo</b>: analyze a dance video to get a move clip, then put it on dancers — they perform it in the 3D view.</li>
+        <li>Select dancers (click, Shift-click, or drag a box) and move them with the mouse or <b>W A S D</b>.</li>
+        <li><b>Copy &amp; paste:</b> <b>Ctrl+C</b> copies the selected dancers' spots (nobody selected = the whole formation); <b>Ctrl+V</b> pastes into the formation you're on, <b>Ctrl+Shift+V</b> as a new formation, <b>Ctrl+D</b> duplicates the formation.</li>
+        <li><b>Choreo</b>: analyze a dance video to get a move clip, then give it to dancers — they perform it in the 3D view.</li>
       </ul>
       <table>
         <tr><td>W A S D</td><td>Move selected dancers (Shift = fine)</td></tr>

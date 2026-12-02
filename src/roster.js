@@ -159,10 +159,8 @@
     const ids = [...api.state.selected];
     const ds = api.project.dancers.filter((d) => ids.includes(d.id));
     prof.innerHTML = '';
-    const title = document.createElement('div'); title.className = 'card-title';
-    title.textContent = ds.length ? `Profile · ${ds.length === 1 ? ds[0].name : ds.length + ' selected'}` : 'Profile';
-    prof.appendChild(title);
-    if (!ds.length) { const t = document.createElement('div'); t.className = 'muted small'; t.textContent = 'Select dancers to set gender, skill and height. These shape the dancers in the 3D view.'; prof.appendChild(t); return; }
+    if (!ds.length) return;
+    const t0 = document.createElement('div'); t0.className = 'muted small'; t0.style.marginBottom = '6px'; t0.textContent = 'Shapes their 3D body and shows their skill.'; prof.appendChild(t0);
     const same = (k) => (ds.every((d) => (d[k] || '') === (ds[0][k] || '')) ? ds[0][k] || '' : null);
     if (ds.length === 1 && data.rosters.length) {
       const d = ds[0];

@@ -42,7 +42,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Load Music…', click: () => send('menu', 'loadAudio') },
         { label: 'Import Formations from PDF…', click: () => send('menu', 'importPdf') },
-        { label: 'Export…', accelerator: 'CmdOrCtrl+E', registerAccelerator: false, click: () => send('menu', 'export') },
+        { label: 'Export & Share…', accelerator: 'CmdOrCtrl+E', registerAccelerator: false, click: () => send('menu', 'export') },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' }
       ]
@@ -59,6 +59,13 @@ function buildMenu() {
     {
       label: 'View',
       submenu: [
+        { label: '2D Stage', click: () => send('menu', 'view2d') },
+        { label: '3D Stage', click: () => send('menu', 'view3d') },
+        { label: 'Split (2D + 3D)', click: () => send('menu', 'viewSplit') },
+        { type: 'separator' },
+        { label: 'Show / Hide Tools Panel (Left)', click: () => send('menu', 'toggleLeft') },
+        { label: 'Show / Hide Properties Panel (Right)', click: () => send('menu', 'toggleRight') },
+        { type: 'separator' },
         { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' },
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' },
         { role: 'togglefullscreen' }
@@ -67,7 +74,7 @@ function buildMenu() {
     {
       label: 'Help',
       submenu: [
-        { label: 'Keyboard Shortcuts', click: () => send('menu', 'help') },
+        { label: 'How to Use StageFlow & Shortcuts', click: () => send('menu', 'help') },
         { label: 'Project on GitHub', click: () => shell.openExternal('https://github.com/AlexunderscoreM/stageflow') }
       ]
     }
