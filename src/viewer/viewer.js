@@ -76,11 +76,35 @@
     return { type: 'hold', i: fs.length - 1 };
   }
   function ease(s) { return seg.settings.easing === 'linear' ? s : s * s * (3 - 2 * s); }
+  /** A dancer's own move into formation j (some dancers can leave / arrive earlier or later than everyone else). */
+  function ownMoves(id) {
+    const fs = seg.formations, out = [null];
+    let last = -Infinity;
+    for (let j = 1; j < fs.length; j++) {
+      const o = fs[j].timing && fs[j].timing[id];
+      const s0 = Math.max(fs[j - 1].end + (o ? +o.ds || 0 : 0), last), e0 = Math.max(fs[j].start + (o ? +o.de || 0 : 0), s0);
+      out.push({ s: s0, e: e0 }); last = e0;
+    }
+    return out;
+  }
   function posAt(id, t) {
-    const fs = seg.formations, loc = locate(t);
+    const fs = seg.formations;
+    if (fs.length > 1 && fs.some((f) => f.timing && f.timing[id])) {
+      const mv = ownMoves(id);
+      for (let j = 1; j < fs.length; j++) {
+        if (t < mv[j].s) return fs[j - 1].positions[id];
+        if (t <= mv[j].e && mv[j].e > mv[j].s) return between(id, j - 1, j, (t - mv[j].s) / (mv[j].e - mv[j].s));
+      }
+      return fs[fs.length - 1].positions[id];
+    }
+    const loc = locate(t);
     if (loc.type === 'hold') return fs[loc.i].positions[id];
-    const a = fs[loc.i].positions[id], b = fs[loc.j].positions[id], s = ease(loc.s);
-    const c = fs[loc.j].paths[id];
+    return between(id, loc.i, loc.j, loc.s);
+  }
+  function between(id, i, j, u) {
+    const fs = seg.formations;
+    const a = fs[i].positions[id], b = fs[j].positions[id], s = ease(Math.min(1, Math.max(0, u)));
+    const c = fs[j].paths[id];
     if (c && c.curved) {
       const cx = (a.x + b.x) / 2 + c.dx, cy = (a.y + b.y) / 2 + c.dy, u = 1 - s;
       return { x: u * u * a.x + 2 * u * s * cx + s * s * b.x, y: u * u * a.y + 2 * u * s * cy + s * s * b.y };
@@ -303,13 +327,14 @@
     if (!rows.length) rows.push(['var(--surface-2)', 'Nobody directly in front, behind, in your row or on a diagonal with you', '']);
 
     let move = '';
+    const mine = ownMoves(me);   // your own leave / arrive times (can differ from everyone else's)
     if (prev) {
       const a = spot(prev.positions[me]);
-      move += `<div class="move">From <b>${a.short}</b> → <b>${sp.short}</b>, moving ${fmtTime(prev.end)} – ${fmtTime(f.start)}</div>`;
+      move += `<div class="move">From <b>${a.short}</b> → <b>${sp.short}</b>, moving ${fmtTime(mine[fi].s)} – ${fmtTime(mine[fi].e)}</div>`;
     }
     if (next) {
       const n = spot(next.positions[me]);
-      move += `<div class="move muted">Next: to <b>${n.short}</b> at ${fmtTime(next.start)} (leave at ${fmtTime(f.end)})</div>`;
+      move += `<div class="move muted">Next: to <b>${n.short}</b> at ${fmtTime(mine[fi + 1].e)} (leave at ${fmtTime(mine[fi + 1].s)})</div>`;
     }
     cards.innerHTML = `
       <div class="card"><div class="card-title">Your spot</div><div class="spot-big">${sp.short}</div><div class="spot-sub">${esc(sp.long)}</div>${move ? `<div style="margin-top:8px">${move}</div>` : ''}</div>
@@ -445,7 +470,7 @@
       return { id: g.id, updatedAt: g.updatedAt, seg: {
         name: g.name || x.name || 'Segment', stage, settings: x.settings || {},
         dancers: (x.dancers || []).map((dd) => ({ id: dd.id, name: dd.name, color: dd.color, shape: dd.shape })),
-        formations: (x.formations || []).map((f) => ({ name: f.name, start: +f.start || 0, end: +f.end || 0, positions: f.positions || {}, paths: f.paths || {}, layers: (f.layers || []).filter((l) => !l.hidden) }))
+        formations: (x.formations || []).map((f) => ({ name: f.name, start: +f.start || 0, end: +f.end || 0, positions: f.positions || {}, paths: f.paths || {}, timing: f.timing || {}, layers: (f.layers || []).filter((l) => !l.hidden) }))
       } };
     });
   }

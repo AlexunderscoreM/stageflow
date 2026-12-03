@@ -246,7 +246,7 @@ body.platform-darwin #btnMenu, body.platform-web #btnMenu { display: none; }
 .play-btn .ic { width: 18px; height: 18px; }
 #timeDisplay { font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 500; min-width: 80px; margin-left: 4px; }
 #zoom { width: 140px; }
-.tl-body { display: flex; height: calc(152px + var(--choreo-h, 30px)); border-top: 1px solid var(--border); }
+.tl-body { display: flex; height: calc(152px + var(--choreo-h, 30px) + var(--drafts-h, 0px) + var(--timing-h, 0px)); border-top: 1px solid var(--border); }
 .tl-labels { width: 96px; flex: none; border-right: 1px solid var(--border); }
 .tl-labels .lbl { color: var(--muted); font-size: 11px; padding: 0 12px; display: flex; align-items: center; letter-spacing: .4px; }
 .lbl.ruler, .row-ruler { height: 26px; }
@@ -256,7 +256,7 @@ body.platform-darwin #btnMenu, body.platform-web #btnMenu { display: none; }
 #tlChoreo { position: relative; border-top: 1px dashed var(--border); }
 .tl-viewport { position: relative; flex: 1; min-width: 0; }
 #tlScroll { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden; }
-#tlContent { position: relative; height: calc(138px + var(--choreo-h, 30px)); }
+#tlContent { position: relative; height: calc(138px + var(--choreo-h, 30px) + var(--drafts-h, 0px) + var(--timing-h, 0px)); }
 .row-ruler, .row-wave, #tlTrack { cursor: text; }
 #tlTrack { position: relative; }
 #tlCanvas { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -653,8 +653,7 @@ body.platform-darwin #btnMenu, body.platform-web #btnMenu { display: none; }
 .lbl.drafts, #tlDrafts { height: 30px; display: none; }
 body.has-drafts .lbl.drafts { display: flex; }
 body.has-drafts #tlDrafts { display: block; }
-body.has-drafts .tl-body { height: calc(182px + var(--choreo-h, 30px)); }
-body.has-drafts #tlContent { height: calc(168px + var(--choreo-h, 30px)); }
+body.has-drafts { --drafts-h: 30px; }
 #tlDrafts { position: relative; border-top: 1px dashed var(--border); }
 .tl-draft { position: absolute; top: 4px; height: 22px; border-radius: 6px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 4px; font-size: 11px; cursor: pointer; overflow: hidden; white-space: nowrap;
   background: rgba(129,201,149,.12); border: 1px dashed rgba(129,201,149,.6); color: #a8dab5; }
@@ -834,3 +833,19 @@ details.how p { margin: 6px 0 0; line-height: 1.45; }
 .edit-pop .mirror-btn.on { background: rgba(168,199,250,.18); color: var(--primary); border-color: transparent; }
 .edit-pop .mirror-btn:disabled { opacity: .4; }
 .tl-clip.has-edits { align-items: flex-start; }
+
+/* Timing lane: the selected dancers' own moves (shows while dancers are selected) */
+.lbl.timing, #tlTiming { height: 26px; display: none; }
+body.has-timing { --timing-h: 26px; }
+body.has-timing .lbl.timing { display: flex; color: #fcad70; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+body.has-timing #tlTiming { display: block; position: relative; border-top: 1px dashed var(--border); background: rgba(252,173,112,.04); }
+.tl-timing { position: absolute; top: 4px; height: 18px; border-radius: 5px; display: flex; align-items: center; overflow: hidden; cursor: grab; font-size: 10px; color: #c2d6f8;
+  background: repeating-linear-gradient(135deg, rgba(168,199,250,.28) 0 5px, rgba(168,199,250,.14) 5px 10px); box-shadow: inset 0 0 0 1px rgba(168,199,250,.45); }
+.tl-timing.own { color: #2b1700; background: repeating-linear-gradient(135deg, #fcad70 0 5px, #f59a52 5px 10px); box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); font-weight: 600; }
+.tl-timing.mixed { box-shadow: inset 0 0 0 1px #fcad70; outline: 1px dashed #fcad70; outline-offset: 1px; }
+.tl-timing.sel { box-shadow: 0 0 0 2px #fff; }
+.tl-timing:active { cursor: grabbing; }
+.tl-timing .el { flex: 1; min-width: 0; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.tl-timing .eh { width: 6px; align-self: stretch; cursor: ew-resize; flex: none; }
+.tl-timing .eh:hover { background: rgba(0,0,0,.25); }
+.tl-block .timing-badge { background: #fcad70; color: #2b1700; }

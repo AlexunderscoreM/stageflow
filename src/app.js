@@ -124,6 +124,9 @@ function normFormation(f, i) {
     end: Number(f.end) || 0,
     positions: f.positions || {},
     paths: f.paths || {},
+    timing: f.timing && typeof f.timing === 'object' ? Object.fromEntries(Object.entries(f.timing)
+      .filter(([, v]) => v && Number.isFinite(Number(v.ds)) && Number.isFinite(Number(v.de)) && (Number(v.ds) || Number(v.de)))
+      .map(([k, v]) => [String(k), { ds: Number(v.ds), de: Number(v.de) }])) : {},
     layers: Array.isArray(f.layers) ? f.layers.filter((l) => l && l.id).map((l, k) => ({
       id: String(l.id), name: String(l.name || `Layer ${k + 1}`),
       dancerIds: Array.isArray(l.dancerIds) ? l.dancerIds.map(String) : [],
@@ -284,13 +287,47 @@ function bezier(a, c, b, s) {
 }
 function posIn(f, id) { return f.positions[id] || { x: 0, y: 0 }; }
 
+/** A dancer's own move into formation j (j ≥ 1): { s, e, own }. By default everyone moves together, from the end of
+    formation j-1 to the start of j. f.timing[id] = { ds, de } shifts that dancer's leave / arrive times (seconds,
+    relative to the formation's), so their move can start earlier or later than everyone else's, like trimming a clip. */
+function moveTimes(fs, j, id) {
+  const f = fs[j], o = f.timing && f.timing[id];
+  if (!o) return { s: fs[j - 1].end, e: f.start, own: false };
+  return { s: fs[j - 1].end + o.ds, e: f.start + o.de, own: true };
+}
+function hasOwnTiming(id, fs = formations()) { for (const f of fs) if (f.timing && f.timing[id]) return true; return false; }
+/** Everyone's own move times for one dancer, made consistent (each move starts after the one before has ended). */
+function ownMoves(id, fs = formations()) {
+  const out = [null];
+  let last = -Infinity;
+  for (let j = 1; j < fs.length; j++) {
+    const m = moveTimes(fs, j, id);
+    const s0 = Math.max(m.s, last), e0 = Math.max(m.e, s0);
+    out.push({ s: s0, e: e0, own: m.own });
+    last = e0;
+  }
+  return out;
+}
 function dancerPos(id, t) {
-  const loc = locate(t);
   const fs = formations();
+  if (fs.length > 1 && hasOwnTiming(id, fs)) {
+    const mv = ownMoves(id, fs);
+    for (let j = 1; j < fs.length; j++) {
+      const m = mv[j];
+      if (t < m.s) return { ...posIn(fs[j - 1], id) };
+      if (t <= m.e && m.e > m.s) return between(fs, j, id, (t - m.s) / (m.e - m.s));
+    }
+    return { ...posIn(fs[fs.length - 1], id) };
+  }
+  const loc = locate(t);
   if (loc.type === 'hold') return { ...posIn(fs[loc.i], id) };
-  const a = posIn(fs[loc.i], id), b = posIn(fs[loc.j], id);
-  const s = easeFn(loc.s);
-  const path = fs[loc.j].paths[id];
+  return between(fs, loc.j, id, loc.s);
+}
+/** Position on the way from formation j-1 to j, u = 0–1 of the way through the move. */
+function between(fs, j, id, u) {
+  const a = posIn(fs[j - 1], id), b = posIn(fs[j], id);
+  const s = easeFn(clamp(u, 0, 1));
+  const path = fs[j].paths[id];
   if (path && path.curved) return bezier(a, pathControl(a, b, path), b, s);
   return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
 }
@@ -1139,6 +1176,7 @@ function ensureDancerEl(d) {
 }
 
 function drawStage() {
+  renderTimingLane();
   L = stageLayout();
   const key = JSON.stringify([L.w, L.h, project.stage, L.A]);
   if (key !== gridKey) { gridKey = key; rebuildGrid(); }
@@ -1603,7 +1641,7 @@ window.addEventListener('mousemove', (e) => {
       if (p.x >= rx0 && p.x <= rx1 && p.y >= ry0 && p.y <= ry1) state.selected.add(d.id);
     }
     drawStage();
-  } else if (dr.type === 'tl-block' || dr.type === 'tl-scrub' || dr.type === 'tl-clip' || dr.type === 'tl-edit') {
+  } else if (dr.type === 'tl-block' || dr.type === 'tl-scrub' || dr.type === 'tl-clip' || dr.type === 'tl-edit' || dr.type === 'tl-timing') {
     timelineDragMove(e);
   }
 });
@@ -1619,6 +1657,8 @@ window.addEventListener('mouseup', () => {
   if (dr.type === 'move' && dr.undoPushed) { pendingMirror = null; afterMove(dr.f, Object.keys(dr.starts), dr.starts); }
   renderAll();
   if (dr.type === 'tl-edit' && !dr.moved) openEditPop(dr.c.id, dr.r.id);
+  if (dr.type === 'tl-timing' && !dr.moved) { setTime(dr.base[dr.lead].s + 0.01); }
+  if (dr.type === 'tl-timing' && dr.moved) renderTimelineBlocks();
 });
 
 stageWrap.addEventListener('dblclick', (e) => {
@@ -1666,6 +1706,13 @@ function renderTimelineBlocks() {
     b.querySelector('.name').textContent = `${i + 1}. ${f.name}`;
     if (holdW > 120) b.querySelector('.dur').textContent = useCounts() ? `${countLabel(f.start)} · ${fmtLen(f.start, f.end)}` : `${fmtNum(holdDur)}s`;
     if (i > 0) b.querySelector('.h.a').style.left = `${moveW - 5}px`;
+    const nt = i > 0 ? Object.keys(f.timing || {}).filter((id) => project.dancers.some((d) => d.id === id)).length : 0;
+    if (nt) {
+      const tb = document.createElement('span'); tb.className = 'layer-badge timing-badge';
+      tb.textContent = `⏱ ${nt}`;
+      tb.title = `${nt} dancer${nt === 1 ? ' moves' : 's move'} in on their own timing: ` + Object.keys(f.timing).map(nameOfId).filter(Boolean).join(', ');
+      b.querySelector('.seg-hold').insertBefore(tb, b.querySelector('.dur'));
+    }
     const nl = (f.layers || []).filter((l) => !l.hidden).length;
     if (nl) {
       const lb = document.createElement('span'); lb.className = 'layer-badge';
@@ -1686,7 +1733,102 @@ function renderTimelineBlocks() {
     tlTrack.appendChild(b);
   });
   renderDraftsLane();
+  renderTimingLane(true);
   renderChoreoTrack();
+}
+
+/* ---------- Timing lane: the selected dancers' own moves, trimmed and slid like clips in a video editor ---------- */
+let timingKey = '';
+function renderTimingLane(force) {
+  const el = $('#tlTiming');
+  if (!el) return;
+  const ids = [...state.selected].filter((id) => project.dancers.some((d) => d.id === id));
+  const fs = formations();
+  const show = ids.length > 0 && fs.length > 1;
+  const key = show ? JSON.stringify([ids, state.pps, fs.map((f) => [f.start, f.end, ids.map((id) => f.timing && f.timing[id])]), state.selTimingJ]) : '';
+  if (!force && key === timingKey) return;
+  timingKey = key;
+  document.body.classList.toggle('has-timing', show);
+  el.innerHTML = '';
+  if (!show) return;
+  const lbl = $('#tlTimingLbl');
+  if (lbl) { lbl.textContent = ids.length === 1 ? nameOfId(ids[0]) : `${ids.length} selected`; lbl.title = `When ${ids.length === 1 ? nameOfId(ids[0]) : 'the selected dancers'} move. Drag a bar to move earlier or later than everyone else, drag its ends to change how long the move takes.`; }
+  const pps = state.pps;
+  const lead = ids[0], mv = ownMoves(lead, fs);
+  const all = ids.map((id) => ownMoves(id, fs));
+  for (let j = 1; j < fs.length; j++) {
+    const m = mv[j];
+    const differs = all.some((x) => Math.abs(x[j].s - m.s) > 1e-3 || Math.abs(x[j].e - m.e) > 1e-3);
+    const own = all.some((x) => x[j].own);
+    const b = document.createElement('div');
+    b.className = 'tl-timing' + (own ? ' own' : '') + (differs ? ' mixed' : '') + (state.selTimingJ === j ? ' sel' : '');
+    b.style.left = `${m.s * pps}px`;
+    b.style.width = `${Math.max(8, (m.e - m.s) * pps)}px`;
+    b.innerHTML = '<div class="eh l"></div><span class="el"></span><div class="eh r"></div>';
+    b.querySelector('.el').textContent = `→ ${fs[j].name}`;
+    const d = m.s - fs[j - 1].end, a = m.e - fs[j].start;
+    const rel = (x, early, late) => (Math.abs(x) < 1e-3 ? 'with everyone' : `${fmtNum(Math.abs(x), 2)}s ${x < 0 ? early : late}`);
+    b.title = `${ids.length === 1 ? nameOfId(lead) : `${ids.length} selected`} → ${fs[j].name}\nLeave ${fmtT(m.s)} (${rel(d, 'early', 'late')}) · arrive ${fmtT(m.e)} (${rel(a, 'early', 'late')})` +
+      (differs ? '\nThe selected dancers have different timings here; dragging shifts each of them by the same amount.' : '') +
+      '\nDrag to move earlier or later · drag an end to change when they leave or arrive · right-click to reset';
+    b.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      if (state.playing) pause();
+      state.selTimingJ = j;
+      const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
+      const base = {};
+      for (const id of ids) { const o = ownMoves(id, fs); base[id] = { s: o[j].s, e: o[j].e, lo: o[j - 1] ? o[j - 1].e : 0, hi: o[j + 1] ? o[j + 1].s : Infinity }; }
+      state.drag = { type: 'tl-timing', j, ids, mode, x0: e.clientX, base, lead, moved: false, undoPushed: false };
+      for (const x of el.querySelectorAll('.tl-timing.sel')) x.classList.remove('sel');
+      b.classList.add('sel');
+    });
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const who = ids.length === 1 ? nameOfId(lead) : `the ${ids.length} selected`;
+      showMenu(e.clientX, e.clientY, [
+        { label: 'Go to the start of this move', action: () => { setTime(m.s + 0.01); followPlayhead(true); } },
+        { label: `Move with everyone again`, disabled: !own, title: 'Leave and arrive at the formation’s own times', action: () => mutate(() => { for (const id of ids) if (fs[j].timing) delete fs[j].timing[id]; }) },
+        { label: `Reset all of ${who}’s timings`, action: () => mutate(() => { for (const f of fs) for (const id of ids) if (f.timing) delete f.timing[id]; }) },
+        { sep: true },
+        { label: 'Leave with everyone, keep when they arrive', disabled: !own, action: () => mutate(() => { for (const id of ids) setOwnTiming(fs, j, id, fs[j - 1].end, ownMoves(id, fs)[j].e); }) },
+        { label: 'Arrive with everyone, keep when they leave', disabled: !own, action: () => mutate(() => { for (const id of ids) setOwnTiming(fs, j, id, ownMoves(id, fs)[j].s, fs[j].start); }) }
+      ], `${who} → ${fs[j].name}`);
+    });
+    el.appendChild(b);
+  }
+}
+/** Set a dancer's own leave / arrive times for the move into formation j (dropped when it matches everyone's). */
+function setOwnTiming(fs, j, id, s, e) {
+  const f = fs[j];
+  const ds = Math.round((s - fs[j - 1].end) * 1000) / 1000, de = Math.round((e - f.start) * 1000) / 1000;
+  f.timing ||= {};
+  if (Math.abs(ds) < 1e-3 && Math.abs(de) < 1e-3) delete f.timing[id];
+  else f.timing[id] = { ds, de };
+}
+function timingDragMove(e) {
+  const dr = state.drag;
+  const dx = e.clientX - dr.x0;
+  if (!dr.moved && Math.abs(dx) < 3) return;
+  if (!dr.undoPushed) { pushUndo(); dr.undoPushed = true; }
+  dr.moved = true;
+  const fs = formations(), j = dr.j, MIN = 0.1;
+  const L = dr.base[dr.lead];
+  // snap the edge being dragged for the lead dancer, then shift everyone selected by the same amount
+  let delta;
+  if (dr.mode === 'move') delta = snapTime(L.s + dx / state.pps, e.shiftKey) - L.s;
+  else if (dr.mode === 'l') delta = snapTime(L.s + dx / state.pps, e.shiftKey) - L.s;
+  else delta = snapTime(L.e + dx / state.pps, e.shiftKey) - L.e;
+  for (const id of dr.ids) {
+    const B = dr.base[id];
+    let s = B.s, en = B.e;
+    if (dr.mode === 'move') { const len = B.e - B.s; s = clamp(B.s + delta, B.lo, Math.max(B.lo, B.hi - len)); en = s + len; }
+    else if (dr.mode === 'l') s = clamp(B.s + delta, B.lo, B.e - MIN);
+    else en = clamp(B.e + delta, B.s + MIN, B.hi);
+    setOwnTiming(fs, j, id, s, en);
+  }
+  renderTimingLane(true);
+  drawStage();
 }
 
 // ---------- Choreo lane (pose clips placed on dancers) ----------
@@ -2408,6 +2550,7 @@ function timelineDragMove(e) {
   if (dr.type === 'tl-scrub') { setTime(timeFromEvent(e)); return; }
   if (dr.type === 'tl-clip') { choreoDragMove(e); return; }
   if (dr.type === 'tl-edit') { editDragMove(e); return; }
+  if (dr.type === 'tl-timing') { timingDragMove(e); return; }
   const dxPx = e.clientX - dr.x0;
   if (!dr.moved && Math.abs(dxPx) < 3) return;
   if (!dr.undoPushed) { pushUndo(); dr.undoPushed = true; }
@@ -3824,7 +3967,7 @@ function showProps(fold) {
   const d = document.querySelector(`details.fold[data-fold="${fold}"]`);
   if (d) { d.open = true; requestAnimationFrame(() => d.scrollIntoView({ block: 'nearest', behavior: 'smooth' })); }
 }
-const nameOfId = (id) => (project.dancers.find((d) => d.id === id) || {}).name || '?';
+function nameOfId(id) { return (project.dancers.find((d) => d.id === id) || {}).name || '?'; }
 $('#stageStatus').addEventListener('mousedown', (e) => e.stopPropagation());
 $('#stageStatus').addEventListener('click', (e) => {
   const nav = e.target.closest('.pill-nav');
