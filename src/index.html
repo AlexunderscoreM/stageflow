@@ -314,6 +314,7 @@
       <span class="time-stack"><span id="timeDisplay">0:00.00</span><span id="timeSub"></span></span>
       <div class="tb-divider"></div>
       <button id="btnAddFormation" class="filled" data-icon="plus" title="Add a new formation after the current one (N)"><span>New formation</span></button>
+      <button id="btnAddGroup" class="tonal" data-icon="plus" title="Give only the selected dancers their own formation, starting at the playhead. Everyone else carries on with the main formations (G)"><span>Group formation</span></button>
       <button id="btnDeleteFormation" class="tonal" data-icon="trash" title="Delete the formation under the playhead"><span>Delete formation</span></button>
       <button id="btnImportPdf" class="hidden" title="Import formations from a PDF slideshow"></button>
       <div class="tb-divider"></div>
@@ -333,6 +334,7 @@
         <div class="lbl ruler">Time</div>
         <div class="lbl wave">Music</div>
         <div class="lbl track">Formations</div>
+        <div class="lbl groups" title="Group formations: formations for only some dancers, which can start and end at any time while everyone else carries on">Groups</div>
         <div class="lbl timing" id="tlTimingLbl">Timing</div>
         <div class="lbl drafts">Drafts</div>
         <div class="lbl choreo">Choreo</div>
@@ -343,6 +345,7 @@
             <div class="row-ruler"></div>
             <div class="row-wave"></div>
             <div id="tlTrack"></div>
+            <div id="tlGroups"></div>
             <div id="tlTiming"></div>
             <div id="tlDrafts"></div>
             <div id="tlChoreo"></div>

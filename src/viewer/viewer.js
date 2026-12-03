@@ -87,7 +87,27 @@
     }
     return out;
   }
-  function posAt(id, t) {
+  /** Group formations (only some dancers, any start and end): same rules as the editor. */
+  function groupAt(id, t, cutoff) {
+    let g = null;
+    for (const q of seg.groups || []) {
+      if (!q.dancerIds.includes(id) || !q.positions[id]) continue;
+      const a = q.start - q.inLen;
+      if (a >= cutoff || t < a || t > q.end + q.outLen) continue;
+      if (!g || a > g.start - g.inLen || (a === g.start - g.inLen && q.track > g.track)) g = q;
+    }
+    return g;
+  }
+  function posAt(id, t, cutoff = Infinity) {
+    const g = (seg.groups || []).length ? groupAt(id, t, cutoff) : null;
+    if (!g) return basePosAt(id, t);
+    const P = g.positions[id], a = g.start - g.inLen;
+    if (t >= g.start && t <= g.end) return P;
+    const mix = (A, B, u) => { const k = ease(Math.min(1, Math.max(0, u))); return { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k }; };
+    if (t < g.start) return mix(posAt(id, a, a), P, (t - a) / (g.inLen || 1e-6));
+    return mix(P, posAt(id, t, a), (t - g.end) / (g.outLen || 1e-6));
+  }
+  function basePosAt(id, t) {
     const fs = seg.formations;
     if (fs.length > 1 && fs.some((f) => f.timing && f.timing[id])) {
       const mv = ownMoves(id);
@@ -470,7 +490,8 @@
       return { id: g.id, updatedAt: g.updatedAt, seg: {
         name: g.name || x.name || 'Segment', stage, settings: x.settings || {},
         dancers: (x.dancers || []).map((dd) => ({ id: dd.id, name: dd.name, color: dd.color, shape: dd.shape })),
-        formations: (x.formations || []).map((f) => ({ name: f.name, start: +f.start || 0, end: +f.end || 0, positions: f.positions || {}, paths: f.paths || {}, timing: f.timing || {}, layers: (f.layers || []).filter((l) => !l.hidden) }))
+        formations: (x.formations || []).map((f) => ({ name: f.name, start: +f.start || 0, end: +f.end || 0, positions: f.positions || {}, paths: f.paths || {}, timing: f.timing || {}, layers: (f.layers || []).filter((l) => !l.hidden) })),
+        groups: (x.groups || []).filter((g) => g && Array.isArray(g.dancerIds)).map((g) => ({ track: +g.track || 1, dancerIds: g.dancerIds, start: +g.start || 0, end: +g.end || 0, inLen: g.inLen == null ? 2 : +g.inLen, outLen: g.outLen == null ? 2 : +g.outLen, positions: g.positions || {} }))
       } };
     });
   }

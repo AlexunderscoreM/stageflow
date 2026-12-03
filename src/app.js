@@ -168,6 +168,12 @@ function normalizeProject(p) {
     beatOffset: Number.isInteger(p.beatOffset) ? ((p.beatOffset % 8) + 8) % 8 : 0,
     beatZero: Number.isInteger(p.beatZero) && p.beatZero >= 0 ? p.beatZero : 0,
     phrases: Array.isArray(p.phrases) ? [...new Set(p.phrases.map(Number).filter((x) => Number.isFinite(x) && x >= 0))].sort((a, b) => a - b) : [],
+    groups: Array.isArray(p.groups) ? p.groups.filter((g) => g && Array.isArray(g.dancerIds) && Number(g.end) > Number(g.start)).map((g, k) => ({
+      id: String(g.id || uid()), name: String(g.name || `Group ${k + 1}`), track: Math.max(1, Math.round(Number(g.track) || 1)),
+      dancerIds: g.dancerIds.map(String), start: Number(g.start), end: Number(g.end),
+      inLen: Math.max(0, Number.isFinite(Number(g.inLen)) ? Number(g.inLen) : 2), outLen: Math.max(0, Number.isFinite(Number(g.outLen)) ? Number(g.outLen) : 2),
+      positions: g.positions && typeof g.positions === 'object' ? Object.fromEntries(Object.entries(g.positions).filter(([, v]) => v && Number.isFinite(+v.x) && Number.isFinite(+v.y)).map(([k2, v]) => [String(k2), { x: +v.x, y: +v.y }])) : {}
+    })) : [],
     choreo: Array.isArray(p.choreo) ? p.choreo.filter((c) => c && c.clipId).map((c) => ({
       id: String(c.id || uid()), clipId: String(c.clipId), dancerIds: Array.isArray(c.dancerIds) ? c.dancerIds.map(String) : [],
       start: Math.max(0, Number(c.start) || 0), duration: Math.max(0.1, Number(c.duration) || 1), offset: Math.max(0, Number(c.offset) || 0), mirror: !!c.mirror,
@@ -225,6 +231,7 @@ const state = {
   clips: [],                // pose clips from Choreo analysis { id, name, fps, duration, frames }
   selectedChoreo: null,
   selectedEdit: null,
+  selectedGroup: null,
   setName: null,            // dashboard set this segment belongs to
   view: 'dashboard'
 };
@@ -308,7 +315,37 @@ function ownMoves(id, fs = formations()) {
   }
   return out;
 }
-function dancerPos(id, t) {
+/* ---- Group formations: a formation for only some dancers, on its own track, that can start and end at any time.
+   While it runs it takes over its dancers (moving in over inLen seconds before `start`, holding until `end`, then
+   going back over outLen seconds to whatever the main formations — or another group — have them doing). Everyone
+   else carries on. Where a dancer's groups overlap, the one that starts moving in latest wins. ---- */
+const GROUP_IN = 2, GROUP_OUT = 2;
+function groups() { return project.groups || (project.groups = []); }
+function groupInStart(g) { return g.start - g.inLen; }
+/** The group formation in charge of a dancer at time t (only groups that start moving in before `cutoff`). */
+function groupAt(id, t, cutoff = Infinity) {
+  let g = null;
+  for (const q of groups()) {
+    if (!q.dancerIds.includes(id) || !q.positions[id]) continue;
+    const a = groupInStart(q);
+    if (a >= cutoff || t < a || t > q.end + q.outLen) continue;
+    if (!g || a > groupInStart(g) || (a === groupInStart(g) && q.track > g.track)) g = q;
+  }
+  return g;
+}
+function groupPos(id, t, cutoff = Infinity) {
+  const g = groupAt(id, t, cutoff);
+  if (!g) return basePos(id, t);
+  const P = g.positions[id], a = groupInStart(g);
+  if (t >= g.start && t <= g.end) return { ...P };
+  const mix = (A, B, u) => { const k = easeFn(clamp(u, 0, 1)); return { x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k }; };
+  // moving in: walk from wherever they were when it started; going back: walk to where the rest of the show has them
+  if (t < g.start) return mix(groupPos(id, a, a), P, (t - a) / (g.inLen || 1e-6));
+  return mix(P, groupPos(id, t, a), (t - g.end) / (g.outLen || 1e-6));
+}
+function dancerPos(id, t) { return project.groups && project.groups.length ? groupPos(id, t) : basePos(id, t); }
+/** Position from the main formations only (with the dancer's own move timing). */
+function basePos(id, t) {
   const fs = formations();
   if (fs.length > 1 && hasOwnTiming(id, fs)) {
     const mv = ownMoves(id, fs);
@@ -782,14 +819,34 @@ function addDancers(count) {
       const n = project.dancers.length;
       const d = { id: uid(), name: `Dancer ${n + 1}`, color: PALETTE[n % PALETTE.length], shape: 'circle' };
       project.dancers.push(d);
-      const col = (n % 9) - 4;
-      const row = Math.floor(n / 9) % 3;
-      const p = { x: clamp(col * (S.width / 10), -S.width / 2, S.width / 2), y: clamp(S.depth / 2 - S.depth / 8 - row * (S.depth / 8), -S.depth / 2, S.depth / 2) };
+      const p = offStageSpot();
       for (const f of formations()) f.positions[d.id] = { ...p };
       if (k === 0) state.selected.clear();
       state.selected.add(d.id);
     }
   });
+}
+
+/** A free spot in the wings for a new dancer: alternating stage left / right, filling from the front to the back
+    (then further out), clear of anyone already standing in the wings in any formation. */
+function offStageSpot() {
+  const S = project.stage, mw = S.width / (S.columns || 1), md = S.depth / (S.rows || 1);
+  const wing = S.wings == null ? 2 : Math.max(0, +S.wings || 0);
+  const step = Math.max(mw, md) / Math.max(1, S.subdivisions || 2);
+  const x0 = S.width / 2 + Math.max(mw * Math.max(wing, 1) / 2, mw * 0.75);
+  const taken = [];
+  for (const f of formations()) for (const k in f.positions) taken.push(f.positions[k]);
+  const free = (p) => taken.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > step * 0.9);
+  const snap = (v) => Math.round(v / step) * step;
+  for (let col = 0; col < 6; col++) {
+    for (let y = S.depth / 2 - step; y >= -S.depth / 2; y -= step) {
+      for (const side of [-1, 1]) {
+        const p = { x: side * snap(x0 + col * step), y: snap(y) };
+        if (free(p)) return p;
+      }
+    }
+  }
+  return { x: -snap(x0), y: snap(S.depth / 2 - step) };
 }
 
 function deleteDancer(id) {
@@ -798,6 +855,8 @@ function deleteDancer(id) {
   mutate(() => {
     project.dancers = project.dancers.filter((x) => x.id !== id);
     for (const f of formations()) { delete f.positions[id]; delete f.paths[id]; }
+    for (const g of groups()) { g.dancerIds = g.dancerIds.filter((x) => x !== id); delete g.positions[id]; }
+    project.groups = groups().filter((g) => g.dancerIds.length);
     state.selected.delete(id);
   });
 }
@@ -1557,13 +1616,15 @@ stageWrap.addEventListener('mousedown', (e) => {
   if (d) {
     if (add) { state.selected.has(d.id) ? state.selected.delete(d.id) : state.selected.add(d.id); }
     else if (!state.selected.has(d.id)) { state.selected.clear(); state.selected.add(d.id); }
-    const f = activeFormation();
+    const g = groupAt(d.id, state.time);
+    const f = g || activeFormation();
     if (f && state.selected.has(d.id)) {
       const starts = {};
-      for (const id of state.selected) starts[id] = { ...f.positions[id] };
+      // a dancer in a group formation right now moves their spot in that group; the others move in the main formation
+      for (const id of state.selected) if ((groupAt(id, state.time) || null) === (g || null) && f.positions[id]) starts[id] = { ...f.positions[id] };
       // grabbed the moving dancer itself (not its dashed end spot) while dancers move: drop = their end spot
       const onSpot = (state.endSpots || []).some((sp) => sp.id === d.id && Math.hypot(sp.x - x, sp.y - y) <= dancerRadius() + 3);
-      state.drag = { type: 'move', f, primary: d.id, starts, m0: toStage(x, y), px0: { x, y }, undoPushed: false, toCursor: isMoving() && !onSpot };
+      state.drag = { type: 'move', f, group: !!g, primary: d.id, starts, m0: toStage(x, y), px0: { x, y }, undoPushed: false, toCursor: !g && isMoving() && !onSpot };
     }
     if (pendingMirror) hideMirrorChip();
     selectionChanged();
@@ -1641,7 +1702,7 @@ window.addEventListener('mousemove', (e) => {
       if (p.x >= rx0 && p.x <= rx1 && p.y >= ry0 && p.y <= ry1) state.selected.add(d.id);
     }
     drawStage();
-  } else if (dr.type === 'tl-block' || dr.type === 'tl-scrub' || dr.type === 'tl-clip' || dr.type === 'tl-edit' || dr.type === 'tl-timing') {
+  } else if (dr.type === 'tl-block' || dr.type === 'tl-scrub' || dr.type === 'tl-clip' || dr.type === 'tl-edit' || dr.type === 'tl-timing' || dr.type === 'tl-group') {
     timelineDragMove(e);
   }
 });
@@ -1654,10 +1715,17 @@ window.addEventListener('mouseup', () => {
   if (dr.undoPushed) markDirty();
   if (dr.type === 'tl-block') timelineDragEnd(dr);
   if (dr.type === 'tl-clip' && !dr.moved) { setTime(dr.c.start); setLeftTab('choreo'); }
-  if (dr.type === 'move' && dr.undoPushed) { pendingMirror = null; afterMove(dr.f, Object.keys(dr.starts), dr.starts); }
+  if (dr.type === 'move' && dr.undoPushed && !dr.group) { pendingMirror = null; afterMove(dr.f, Object.keys(dr.starts), dr.starts); }
   renderAll();
   if (dr.type === 'tl-edit' && !dr.moved) openEditPop(dr.c.id, dr.r.id);
   if (dr.type === 'tl-timing' && !dr.moved) { setTime(dr.base[dr.lead].s + 0.01); }
+  if (dr.type === 'tl-group' && dr.moved) { placeGroupTrack(dr.g); compactGroupTracks(); renderGroupsLane(); }
+  if (dr.type === 'tl-group' && !dr.moved) {
+    const g = dr.g;
+    if (state.time < groupInStart(g) || state.time > g.end + g.outLen) setTime(g.start + 0.01);
+    state.selected = new Set(g.dancerIds); selectionChanged();
+    openGroupPop(g.id);
+  }
   if (dr.type === 'tl-timing' && dr.moved) renderTimelineBlocks();
 });
 
@@ -1733,8 +1801,193 @@ function renderTimelineBlocks() {
     tlTrack.appendChild(b);
   });
   renderDraftsLane();
+  renderGroupsLane();
   renderTimingLane(true);
   renderChoreoTrack();
+}
+
+/* ---------- Groups lane: group formations, one row per track ---------- */
+function renderGroupsLane() {
+  const el = $('#tlGroups');
+  if (!el) return;
+  const list = groups();
+  const tracks = list.reduce((m, g) => Math.max(m, g.track), 0);
+  document.body.classList.toggle('has-groups', list.length > 0);
+  document.body.style.setProperty('--groups-h', `${Math.max(1, tracks) * 24 + 4}px`);
+  el.innerHTML = '';
+  const pps = state.pps;
+  for (const g of list) {
+    const a = groupInStart(g), z = g.end + g.outLen;
+    const b = document.createElement('div');
+    b.className = 'tl-group' + (state.selectedGroup === g.id ? ' sel' : '');
+    b.dataset.id = g.id;
+    b.style.left = `${a * pps}px`; b.style.width = `${Math.max(12, (z - a) * pps)}px`;
+    b.style.top = `${2 + (g.track - 1) * 24}px`;
+    b.innerHTML = '<div class="g-in"></div><div class="g-hold"><span class="el"></span></div><div class="g-out"></div>' +
+      '<div class="gh" data-h="in" title="Drag: when they start moving in"></div><div class="gh" data-h="start" title="Drag: when they arrive"></div>' +
+      '<div class="gh" data-h="end" title="Drag: when they leave"></div><div class="gh" data-h="out" title="Drag: when they are back with everyone"></div>';
+    b.querySelector('.g-in').style.width = `${g.inLen * pps}px`;
+    b.querySelector('.g-hold').style.width = `${Math.max(4, (g.end - g.start) * pps)}px`;
+    b.querySelector('.g-out').style.width = `${g.outLen * pps}px`;
+    const hs = b.querySelectorAll('.gh');
+    const hx = [0, g.inLen * pps, (g.end - a) * pps, (z - a) * pps];
+    hs.forEach((h, k) => { h.style.left = `${hx[k] - 3}px`; });
+    const who = g.dancerIds.length > 3 ? `${g.dancerIds.length} dancers` : g.dancerIds.map(nameOfId).join(', ');
+    b.querySelector('.el').textContent = `${g.name} · ${who}`;
+    b.title = `${g.name} — only ${g.dancerIds.map(nameOfId).join(', ')}\nMove in ${fmtT(a)} → arrive ${fmtT(g.start)} · hold to ${fmtT(g.end)} · back with everyone by ${fmtT(z)}\nEveryone else keeps doing the main formations.\nDrag to move · drag the lines to change when they move in, arrive, leave and get back · click to edit · right-click for more`;
+    b.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      if (state.playing) pause();
+      closeEditPop();
+      state.selectedGroup = g.id; state.selectedEdit = null;
+      const mode = e.target.dataset.h || 'move';
+      state.drag = { type: 'tl-group', g, mode, x0: e.clientX, s0: g.start, e0: g.end, in0: g.inLen, out0: g.outLen, moved: false, undoPushed: false };
+      for (const x of el.querySelectorAll('.tl-group.sel')) x.classList.remove('sel');
+      b.classList.add('sel');
+    });
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      state.selectedGroup = g.id;
+      const sel = [...state.selected];
+      showMenu(e.clientX, e.clientY, [
+        { label: 'Edit…', action: () => openGroupPop(g.id) },
+        { label: 'Go to it', action: () => { setTime(g.start + 0.01); followPlayhead(true); } },
+        { label: `Select its ${g.dancerIds.length} dancer${g.dancerIds.length === 1 ? '' : 's'}`, action: () => { state.selected = new Set(g.dancerIds); selectionChanged(); } },
+        { section: 'Who’s in it' },
+        { label: 'Use the selected dancers', disabled: !sel.length, action: () => setGroupMembers(g.id, sel) },
+        { label: 'Add the selected dancers', disabled: !sel.some((id) => !g.dancerIds.includes(id)), action: () => setGroupMembers(g.id, [...new Set([...g.dancerIds, ...sel])]) },
+        { label: 'Take the selected dancers out', disabled: !sel.some((id) => g.dancerIds.includes(id)) || sel.filter((id) => g.dancerIds.includes(id)).length >= g.dancerIds.length, action: () => setGroupMembers(g.id, g.dancerIds.filter((id) => !sel.includes(id))) },
+        { sep: true },
+        { label: 'Duplicate (straight after it)', action: () => { const n = { ...g, id: uid(), name: `${g.name} (copy)`, dancerIds: [...g.dancerIds], positions: JSON.parse(JSON.stringify(g.positions)), start: g.end + g.inLen, end: g.end + g.inLen + (g.end - g.start) }; mutate(() => { groups().push(n); placeGroupTrack(n); }); } },
+        { label: 'Delete', key: 'Delete', danger: true, action: () => deleteGroup(g.id) }
+      ], `${g.name} · ${fmtT(g.start)} – ${fmtT(g.end)}`);
+    });
+    el.appendChild(b);
+  }
+}
+/** Put a group on the lowest track where it doesn't overlap another group (in time, including moving in and back). */
+function placeGroupTrack(g) {
+  const a = groupInStart(g), z = g.end + g.outLen;
+  for (let k = 1; k < 50; k++) {
+    if (!groups().some((q) => q !== g && q.track === k && groupInStart(q) < z - 1e-6 && q.end + q.outLen > a + 1e-6)) { g.track = k; return; }
+  }
+}
+function compactGroupTracks() {
+  const used = [...new Set(groups().map((g) => g.track))].sort((x, y) => x - y);
+  for (const g of groups()) g.track = used.indexOf(g.track) + 1;
+}
+function groupDragMove(e) {
+  const dr = state.drag, g = dr.g;
+  const dx = e.clientX - dr.x0;
+  if (!dr.moved && Math.abs(dx) < 3) return;
+  if (!dr.undoPushed) { pushUndo(); dr.undoPushed = true; }
+  dr.moved = true;
+  const dt = dx / state.pps, MIN = 0.2, sn = (v) => snapTime(v, e.shiftKey);
+  const R = (v) => Math.round(v * 1000) / 1000;
+  if (dr.mode === 'move') {
+    const start = Math.max(dr.in0, sn(dr.s0 + dt));
+    g.start = R(start); g.end = R(start + dr.e0 - dr.s0);
+  } else if (dr.mode === 'in') g.inLen = R(clamp(dr.s0 - sn(dr.s0 - dr.in0 + dt), 0, dr.s0));
+  else if (dr.mode === 'start') { const st = clamp(sn(dr.s0 + dt), dr.s0 - dr.in0, dr.e0 - MIN); g.start = R(st); g.inLen = R(st - (dr.s0 - dr.in0)); }
+  else if (dr.mode === 'end') g.end = R(clamp(sn(dr.e0 + dt), g.start + MIN, Infinity));
+  else g.outLen = R(clamp(sn(dr.e0 + dr.out0 + dt) - g.end, 0, 120));
+  renderGroupsLane();
+  drawStage();
+}
+function setGroupMembers(gid, ids) {
+  const g = groups().find((x) => x.id === gid);
+  if (!g || !ids.length) return;
+  mutate(() => {
+    for (const id of ids) if (!g.positions[id]) g.positions[id] = { ...dancerPos(id, g.start) };
+    g.dancerIds = ids.filter((id) => project.dancers.some((d) => d.id === id));
+    for (const id of Object.keys(g.positions)) if (!g.dancerIds.includes(id)) delete g.positions[id];
+  });
+}
+function deleteGroup(gid) {
+  closeEditPop();
+  mutate(() => { project.groups = groups().filter((g) => g.id !== gid); compactGroupTracks(); });
+  if (state.selectedGroup === gid) state.selectedGroup = null;
+}
+/** Give some dancers their own formation from the playhead: they move in, hold, and go back, while everyone else carries on. */
+function newGroupFormation(ids = [...state.selected]) {
+  ids = ids.filter((id) => project.dancers.some((d) => d.id === id));
+  if (!ids.length) { flashNote('Select the dancers who get their own formation first (click them, or drag a box around them).'); return; }
+  const t0 = roundStep(state.time);
+  let n = groups().length + 1;
+  while (groups().some((g) => g.name === `Group ${n}`)) n++;
+  const g = { id: uid(), name: `Group ${n}`, track: 1, dancerIds: ids, inLen: GROUP_IN, outLen: GROUP_OUT, start: t0 + GROUP_IN, end: t0 + GROUP_IN + 4, positions: {} };
+  for (const id of ids) g.positions[id] = { ...dancerPos(id, g.start) };
+  mutate(() => { groups().push(g); placeGroupTrack(g); });
+  state.selectedGroup = g.id;
+  state.selected = new Set(ids);
+  setTime(g.start + 0.01);
+  followPlayhead(true);
+  selectionChanged();
+  flashNote(`${g.name}: drag ${ids.length === 1 ? nameOfId(ids[0]) : 'these dancers'} to their spots. Only they change; everyone else keeps going. Drag the bar in the Groups row to change when.`);
+  openGroupPop(g.id);
+}
+/** The editor for a group formation (opens on click): name, who, and when. */
+function openGroupPop(gid) {
+  closeEditPop();
+  const pop = document.createElement('div'); pop.className = 'pop edit-pop group-pop';
+  pop.addEventListener('mousedown', (e) => e.stopPropagation());
+  pop.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeEditPop(); });
+  document.body.appendChild(pop);
+  const find = () => groups().find((x) => x.id === gid);
+  const change = (fn) => { const g = find(); if (!g) return; mutate(() => fn(g)); build(); };
+  function build() {
+    const g = find();
+    if (!g) { closeEditPop(); return; }
+    pop.innerHTML = '';
+    const head = document.createElement('div'); head.className = 'pop-title ep-head';
+    head.innerHTML = '<span>Group formation</span><button class="x" title="Close">✕</button>';
+    head.lastChild.onclick = closeEditPop;
+    pop.appendChild(head);
+    const name = document.createElement('input'); name.type = 'text'; name.value = g.name; name.className = 'ep-name';
+    name.addEventListener('change', () => { const v = name.value.trim(); if (v) change((x) => { x.name = v; }); });
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
+    pop.appendChild(name);
+    pop.appendChild(Object.assign(document.createElement('div'), { className: 'muted small ep-note', textContent: 'Only these dancers do this formation. Everyone else keeps doing the main formations, and these dancers go back to them afterwards.' }));
+    const timeIn = (label, val, set) => {
+      const w = document.createElement('label'); w.className = 'mir-time';
+      w.innerHTML = '<span></span><input type="text">';
+      w.firstChild.textContent = label;
+      const i = w.lastChild; i.value = fmtT(val);
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
+      i.addEventListener('change', () => { const v = useCounts() ? parseCount(i.value) : parseFloat(i.value); if (v != null && Number.isFinite(v)) set(v); else build(); });
+      return w;
+    };
+    const r1 = document.createElement('div'); r1.className = 'mir-row ep-times';
+    r1.append(timeIn('Move in', groupInStart(g), (v) => change((x) => { x.inLen = clamp(x.start - v, 0, x.start); })),
+      timeIn('Arrive', g.start, (v) => change((x) => { const a = groupInStart(x); x.start = clamp(v, a, x.end - 0.2); x.inLen = x.start - a; })));
+    const r2 = document.createElement('div'); r2.className = 'mir-row ep-times';
+    r2.append(timeIn('Leave', g.end, (v) => change((x) => { x.end = Math.max(x.start + 0.2, v); })),
+      timeIn('Back by', g.end + g.outLen, (v) => change((x) => { x.outLen = Math.max(0, v - x.end); })));
+    pop.append(r1, r2);
+    pop.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: 'Who' }));
+    const who = document.createElement('div'); who.className = 'ep-who';
+    for (const d of project.dancers) {
+      const on = g.dancerIds.includes(d.id);
+      who.appendChild(btn(d.name, () => { const ids = on ? g.dancerIds.filter((x) => x !== d.id) : [...g.dancerIds, d.id]; if (ids.length) { setGroupMembers(gid, ids); build(); } },
+        { cls: 'ep-chip' + (on ? ' on' : ''), title: on ? 'Click to take them out of this group formation' : 'Click to add them' }));
+    }
+    pop.appendChild(who);
+    const foot = document.createElement('div'); foot.className = 'ep-foot';
+    foot.append(btn('Go to it', () => { setTime(g.start + 0.01); followPlayhead(true); state.selected = new Set(g.dancerIds); selectionChanged(); }, { cls: 'text-btn' }),
+      btn('Delete', () => deleteGroup(gid), { cls: 'text-btn danger' }));
+    pop.appendChild(foot);
+    place();
+  }
+  function place() {
+    const bar = document.querySelector(`.tl-group[data-id="${gid}"]`);
+    const rc = bar ? bar.getBoundingClientRect() : { left: innerWidth / 2 - 150, top: innerHeight - 220 };
+    pop.style.left = `${clamp(rc.left + 10, 8, innerWidth - pop.offsetWidth - 8)}px`;
+    pop.style.top = `${clamp(rc.top - pop.offsetHeight - 6, 8, innerHeight - pop.offsetHeight - 8)}px`;
+  }
+  build();
+  renderGroupsLane();
+  place();
 }
 
 /* ---------- Timing lane: the selected dancers' own moves, trimmed and slid like clips in a video editor ---------- */
@@ -1744,7 +1997,9 @@ function renderTimingLane(force) {
   if (!el) return;
   const ids = [...state.selected].filter((id) => project.dancers.some((d) => d.id === id));
   const fs = formations();
-  const show = ids.length > 0 && fs.length > 1;
+  // only when asked for (right-click → Fine-tune their move timing) or when they already have their own timing
+  if (!ids.length) state.showTiming = false;
+  const show = ids.length > 0 && fs.length > 1 && (state.showTiming || ids.some((id) => hasOwnTiming(id, fs)));
   const key = show ? JSON.stringify([ids, state.pps, fs.map((f) => [f.start, f.end, ids.map((id) => f.timing && f.timing[id])]), state.selTimingJ]) : '';
   if (!force && key === timingKey) return;
   timingKey = key;
@@ -1929,7 +2184,7 @@ function renderChoreoTrack() {
       if (state.playing) pause();
       state.selectedChoreo = c.id;
       state.selected = new Set(c.dancerIds);
-      state.selectedEdit = null; closeEditPop();
+      state.selectedEdit = null; state.selectedGroup = null; closeEditPop();
       state.drag = { type: 'tl-clip', c, mode: e.target.classList.contains('r') ? 'r' : 'move', x0: e.clientX, s0: c.start, d0: c.duration, mr0: (c.mirrorRanges || []).map((r) => [r.start, r.end]), moved: false, undoPushed: false };
       renderChoreoTrack(); renderDancerList(); renderSelectionProps(); drawStage();
       if (window.StageChoreo) window.StageChoreo.render();
@@ -2103,7 +2358,7 @@ function openEditPop(cid, eid) {
   renderChoreoTrack();
   place();
 }
-document.addEventListener('mousedown', (e) => { if (!e.target.closest('.edit-pop, .tl-edit, .ctx-menu')) closeEditPop(); });
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('.edit-pop, .tl-edit, .tl-group, .ctx-menu')) closeEditPop(); });
 /** A 3 × 3 grid of arrows for picking which way to face (they match the 2D stage view). */
 function facingGrid(curDegs, count, onPick) {
   const flip = project.stage.audience === 'top' ? -1 : 1;
@@ -2531,6 +2786,7 @@ function timeFromEvent(e) {
 }
 
 function timelineBlockDown(e, f) {
+  state.selectedGroup = null;
   if (e.button !== 0) return;
   e.stopPropagation();
   if (state.playing) pause();
@@ -2551,6 +2807,7 @@ function timelineDragMove(e) {
   if (dr.type === 'tl-clip') { choreoDragMove(e); return; }
   if (dr.type === 'tl-edit') { editDragMove(e); return; }
   if (dr.type === 'tl-timing') { timingDragMove(e); return; }
+  if (dr.type === 'tl-group') { groupDragMove(e); return; }
   const dxPx = e.clientX - dr.x0;
   if (!dr.moved && Math.abs(dxPx) < 3) return;
   if (!dr.undoPushed) { pushUndo(); dr.undoPushed = true; }
@@ -3433,6 +3690,7 @@ $('#btnPlay').onclick = togglePlay;
 $('#btnZoomFit').onclick = () => zoomToFit();
 $('#btnToStart').onclick = () => { setTime(0); tlScroll.scrollLeft = 0; };
 $('#btnAddFormation').onclick = addFormation;
+$('#btnAddGroup').onclick = () => newGroupFormation();
 $('#btnDeleteFormation').onclick = deleteFormation;
 $('#zoom').addEventListener('input', (e) => {
   const center = (tlScroll.scrollLeft + tlScroll.clientWidth / 2) / state.pps;
@@ -4025,6 +4283,8 @@ function formationMenuItems(i, ids) {
     n ? { label: 'Colour & shape…', action: () => showProps('look') } : null,
     n ? { label: 'Profile (gender, skill, height)…', action: () => showProps('profile') } : null,
     n ? { label: 'Their moves in 3D…', title: 'Which move clip they do at the playhead, mirrored or not', action: () => showProps('choreo') } : null,
+    n ? { label: 'Fine-tune when they move…', title: 'Shows a Timing row for them in the timeline: slide or trim their moves between the main formations', action: () => { state.showTiming = true; renderTimingLane(true); } } : null,
+    n ? { label: 'Give them their own formation from here…', title: 'A group formation: only these dancers move to new spots, starting at the playhead, while everyone else carries on', action: () => newGroupFormation(ids) } : null,
     n ? { label: 'Give them a different look here…', title: 'A layer: a colour, shape or move just for this formation (e.g. a costume change)', action: () => { showProps('layers'); const b = [...document.querySelectorAll('#layersProps button')].find((x) => /New layer/.test(x.textContent)); if (b) b.click(); } } : null,
     n ? { label: n === 1 ? `Remove ${who} from the segment` : `Remove the ${n} from the segment`, danger: true, action: () => { if (n === 1) deleteDancer(ids[0]); else if (confirm(`Remove ${n} dancers from this segment?`)) for (const id of ids) deleteDancer(id); } } : null,
     !n ? { label: 'Select everyone', key: 'Ctrl+A', action: () => { state.selected = new Set(project.dancers.map((d) => d.id)); selectionChanged(); } } : null,
@@ -4202,11 +4462,13 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'ArrowUp') { e.preventDefault(); setVolume(state.volume + 0.05); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); setVolume(state.volume - 0.05); }
   else if (k === 'n') addFormation();
+  else if (k === 'g') newGroupFormation();
   else if (k === 'c') setCurve('toggle');
   else if (k === 'v') setViewMode(state.viewMode === '2d' ? '3d' : state.viewMode === '3d' ? 'split' : '2d');
   else if (e.key === '[') gotoFormation(-1);
   else if (e.key === ']') gotoFormation(1);
   else if (e.key === 'Home') { setTime(0); tlScroll.scrollLeft = 0; }
+  else if (e.key === 'Delete' && state.selectedGroup && groups().some((g) => g.id === state.selectedGroup)) { deleteGroup(state.selectedGroup); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedEdit && state.selectedChoreo && findEdit(state.selectedChoreo, state.selectedEdit)) { removeEdit(state.selectedChoreo, state.selectedEdit); }
   else if (e.key === 'Delete' && state.selectedChoreo) { removeChoreo(state.selectedChoreo); }
 });
@@ -4327,7 +4589,7 @@ window.__stageflow = {
   skillOf, hasBeats, beatAt, timeOfBeat, countLabel, countOf, phraseIndexes, parseCount, fmtT, updateTimeDisplay,
   mutate, pause, play, togglePlay, renderAll, showView, saveProject, newProject, confirmDiscard, defaultProject, normalizeProject, exportPng,
   askText, formations, activeFormation, panelFormationIndex, timelineDuration, fmtTime, fmtNum, uid, ICONS, btn, setLeftTab, setPanel, setVolume,
-  removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, choreoSubAt, dancerLook, layerChoreo, blockIndexAt,
+  removeChoreo, clipById, groups, newGroupFormation, offStageSpot, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, choreoSubAt, dancerLook, layerChoreo, blockIndexAt,
   drawStage: () => drawStage(), saveNotice,
   renderChoreoUI: () => window.StageChoreo && window.StageChoreo.render()
 };

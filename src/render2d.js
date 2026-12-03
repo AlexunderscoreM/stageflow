@@ -47,7 +47,7 @@
     let minX = -S.width / 2 - wing * mw, maxX = S.width / 2 + wing * mw;
     let minY = -S.depth / 2 - (wing > 0 ? Math.min(1, wing) * md : 0), maxY = S.depth / 2;
     const m = Math.max(mw, md) * 0.45;
-    for (const f of project.formations || []) {
+    for (const f of [...(project.formations || []), ...(project.groups || [])]) {
       for (const id in f.positions) {
         const p = f.positions[id];
         if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
