@@ -56,7 +56,14 @@
     return client;
   }
   const chk = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
-  const wrap = (fn) => async (...a) => { try { return { ok: true, value: await fn(...a) }; } catch (e) { return { ok: false, error: String(e && e.message ? e.message : e) }; } };
+  /** "Failed to fetch" means the browser couldn't reach the cloud at all: say what to check instead. */
+  async function friendly(msg) {
+    if (!/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) return msg;
+    let host = 'the StageFlow Cloud server';
+    try { const c = await getConfig(); if (c) host = new URL(c.url).host; } catch { /* keep default */ }
+    return `Can't reach StageFlow Cloud (${host}) from this device. Check that you're online; try turning off ad or privacy blockers for this page (uBlock, Brave Shields, etc.); try another Wi-Fi or a phone hotspot (school and work networks sometimes block it); and check this device's date and time are set automatically.`;
+  }
+  const wrap = (fn) => async (...a) => { try { return { ok: true, value: await fn(...a) }; } catch (e) { return { ok: false, error: await friendly(String(e && e.message ? e.message : e)) }; } };
 
   async function currentUser() {
     if (!(await getConfig())) return null;
