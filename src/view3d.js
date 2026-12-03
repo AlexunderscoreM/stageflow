@@ -341,7 +341,7 @@ function animate(dtReal) {
 
     const performing = activeChoreo(d.id, t);
     // during a move they face the way set for it (the audience unless turned); otherwise the way they walk
-    const faceDeg = performing && !performing.a.layer && api.choreoFacingAt ? api.choreoFacingAt(performing.a, d.id, t) : 0;
+    const faceDeg = performing && !performing.a.layer && api.choreoFacingAt ? api.choreoFacingAt(performing.base || performing.a, d.id, t) : 0;
     const targetYaw = speed > 0.15 && !performing ? Math.atan2(vx, vz) : faceDeg * Math.PI / 180;
     rec.yaw += angleTo(rec.yaw, targetYaw) * Math.min(1, dtReal * 9);
     rec.body.rotation.y = rec.yaw;
@@ -395,7 +395,15 @@ function activeChoreo(id, t) {
       // mirrored at this moment? (a mirrored stretch can flip it for part of the clip, blending at its edges)
       const amt = api.choreoMirrorAt ? api.choreoMirrorAt(a, id, t) : (api.choreoMirror ? (api.choreoMirror(a, id) ? 1 : 0) : (a.mirror ? 1 : 0));
       const mirror = amt >= 0.5;
-      return { a: mirror === !!a.mirror ? a : { ...a, mirror }, clip, fade, mix: amt > 0.001 && amt < 0.999 ? amt : null };
+      const base = { a: mirror === !!a.mirror ? a : { ...a, mirror }, base: a, clip, fade, mix: amt > 0.001 && amt < 0.999 ? amt : null };
+      // a swapped move (another clip, or none) for part of this placement, blended in and out at its ends
+      const hit = api.choreoSubAt ? api.choreoSubAt(a, id, t) : null;
+      if (!hit) return base;
+      const sc = hit.s.clipId ? api.clipById(hit.s.clipId) : null;
+      const sub = sc && sc.frames && sc.frames.length ? { a: { ...a, clipId: hit.s.clipId, start: a.start + hit.s.at, duration: hit.s.len, offset: hit.s.offset || 0, mirror: !!hit.s.mirror, wStart: a.start, wEnd: a.start + a.duration }, base: a, clip: sc, fade, mix: null } : null;
+      if (hit.k >= 0.999) return sub;
+      if (!sub) return { ...base, fade: fade * (1 - hit.k) };
+      return hit.k >= 0.5 ? { ...sub, alt: base, altW: 1 - hit.k } : { ...base, alt: sub, altW: hit.k };
     }
   }
   return null;
@@ -486,9 +494,13 @@ function alignBasis(bone, xFrom, upFrom, xTo, upTo, w) {
 
 function applyChoreo(rec, active, t) {
   const { a } = active;
-  const { p: L, lift, hands, head } = framePointsMixed(active, t);
+  let altP = null, altLift = 0;
+  if (active.alt) { const o = framePointsMixed(active.alt, t); altP = o.p.map((v) => v.clone()); altLift = o.lift; }
+  let { p: L, lift, hands, head } = framePointsMixed(active, t);
+  if (altP) { for (let i = 0; i < 33; i++) L[i].lerp(altP[i], active.altW); lift = lift * (1 - active.altW) + altLift * active.altW; }
   const B = rec.B;
-  const w = Math.max(0, Math.min(1, (t - a.start) / 0.25, (a.start + a.duration - t) / 0.25)) * (active.fade ?? 1);
+  const w0 = a.wStart ?? a.start, w1 = a.wEnd ?? a.start + a.duration;
+  const w = Math.max(0, Math.min(1, (t - w0) / 0.25, (w1 - t) / 0.25)) * (active.fade ?? 1);
   const toWorld = wquat(rec.body);              // facing (yaw) of this dancer
   const W = (v) => v.clone().applyQuaternion(toWorld);
   const mid = (i, j) => V().addVectors(L[i], L[j]).multiplyScalar(0.5);

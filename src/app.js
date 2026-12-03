@@ -172,7 +172,9 @@ function normalizeProject(p) {
       mirrorRanges: Array.isArray(c.mirrorRanges) ? c.mirrorRanges.filter((r) => r && Array.isArray(r.ids) && Number(r.end) > Number(r.start))
         .map((r) => ({ id: String(r.id || uid()), ids: r.ids.map(String), start: Number(r.start), end: Number(r.end) })) : [],
       turns: Array.isArray(c.turns) ? c.turns.filter((r) => r && Array.isArray(r.ids) && Number.isFinite(Number(r.at)) && Number.isFinite(Number(r.deg)))
-        .map((r) => ({ id: String(r.id || uid()), ids: r.ids.map(String), at: Number(r.at), deg: ((Number(r.deg) % 360) + 360) % 360 })) : []
+        .map((r) => ({ id: String(r.id || uid()), ids: r.ids.map(String), at: Number(r.at), deg: ((Number(r.deg) % 360) + 360) % 360, len: Number(r.len) > 0 ? Number(r.len) : null })) : [],
+      subs: Array.isArray(c.subs) ? c.subs.filter((r) => r && Array.isArray(r.ids) && Number.isFinite(Number(r.at)) && Number(r.len) > 0)
+        .map((r) => ({ id: String(r.id || uid()), ids: r.ids.map(String), at: Number(r.at), len: Number(r.len), clipId: r.clipId ? String(r.clipId) : null, mirror: !!r.mirror, offset: Math.max(0, Number(r.offset) || 0) })) : []
     })) : [],
     audio: null
   };
@@ -219,6 +221,7 @@ const state = {
   rotateScope: 'this',      // rotate in: 'this' formation, 'after' (this and later), 'all'
   clips: [],                // pose clips from Choreo analysis { id, name, fps, duration, frames }
   selectedChoreo: null,
+  selectedEdit: null,
   setName: null,            // dashboard set this segment belongs to
   view: 'dashboard'
 };
@@ -1600,7 +1603,7 @@ window.addEventListener('mousemove', (e) => {
       if (p.x >= rx0 && p.x <= rx1 && p.y >= ry0 && p.y <= ry1) state.selected.add(d.id);
     }
     drawStage();
-  } else if (dr.type === 'tl-block' || dr.type === 'tl-scrub' || dr.type === 'tl-clip') {
+  } else if (dr.type === 'tl-block' || dr.type === 'tl-scrub' || dr.type === 'tl-clip' || dr.type === 'tl-edit') {
     timelineDragMove(e);
   }
 });
@@ -1615,6 +1618,7 @@ window.addEventListener('mouseup', () => {
   if (dr.type === 'tl-clip' && !dr.moved) { setTime(dr.c.start); setLeftTab('choreo'); }
   if (dr.type === 'move' && dr.undoPushed) { pendingMirror = null; afterMove(dr.f, Object.keys(dr.starts), dr.starts); }
   renderAll();
+  if (dr.type === 'tl-edit' && !dr.moved) openEditPop(dr.c.id, dr.r.id);
 });
 
 stageWrap.addEventListener('dblclick', (e) => {
@@ -1701,7 +1705,23 @@ function renderChoreoTrack() {
     lane.set(c.id, l);
   }
   const lanes = Math.max(1, laneEnds.length);
-  const h = 26 / lanes;
+  // each clip's edits stack in rows under its name; the row grows to fit them
+  const editRows = new Map(), laneRows = Array(lanes).fill(0);
+  for (const c of items) {
+    const ends = [], rows = new Map();
+    for (const e of choreoEdits(c).map((x) => ({ ...x, sp: editSpan(c, x.kind, x.r) })).sort((x, y) => x.sp[0] - y.sp[0])) {
+      let k = ends.findIndex((end) => end <= e.sp[0] + 1e-6);
+      if (k < 0) { k = ends.length; ends.push(0); }
+      ends[k] = e.sp[1]; rows.set(e.r.id, k);
+    }
+    editRows.set(c.id, rows);
+    laneRows[lane.get(c.id)] = Math.max(laneRows[lane.get(c.id)], ends.length);
+  }
+  const ROW = 13, HEAD = 17;
+  const anyEdits = laneRows.some(Boolean);
+  const laneH = laneRows.map((n) => (n ? HEAD + Math.min(n, 6) * ROW + 2 : anyEdits || lanes > 1 ? 20 : 26));
+  const laneTop = laneH.map((_, l) => 3 + laneH.slice(0, l).reduce((x, y) => x + y, 0));
+  document.body.style.setProperty('--choreo-h', `${Math.max(30, laneTop[lanes - 1] + laneH[lanes - 1] + 3)}px`);
   if (!items.length) {
     const hint = document.createElement('div');
     hint.className = 'tl-choreo-hint';
@@ -1711,25 +1731,54 @@ function renderChoreoTrack() {
   for (const c of items) {
     const clip = clipById(c.clipId);
     const b = document.createElement('div');
-    b.className = 'tl-clip' + (state.selectedChoreo === c.id ? ' sel' : '') + (clip ? '' : ' missing');
+    b.className = 'tl-clip' + (state.selectedChoreo === c.id ? ' sel' : '') + (clip ? '' : ' missing') + (editRows.get(c.id).size ? ' has-edits' : '');
     b.style.left = `${c.start * pps}px`;
     b.style.width = `${Math.max(6, c.duration * pps)}px`;
-    b.style.top = `${3 + lane.get(c.id) * h}px`;
-    b.style.height = `${h - 2}px`;
+    b.style.top = `${laneTop[lane.get(c.id)]}px`;
+    b.style.height = `${laneH[lane.get(c.id)] - 2}px`;
     const names = c.dancerIds.map((id) => (project.dancers.find((d) => d.id === id) || {}).name).filter(Boolean);
     b.title = `${clip ? clip.name : 'Missing clip'}\n${fmtTime(c.start)} – ${fmtTime(c.start + c.duration)}\nOn: ${names.join(', ') || 'nobody'}\nDrag to move · drag the right edge to trim · Delete to remove`;
     b.innerHTML = '<span class="lbl"></span><div class="h r"></div>';
     b.querySelector('.lbl').textContent = `${clip ? clip.name : 'Missing clip'} · ${names.length} dancer${names.length === 1 ? '' : 's'}`;
-    for (const r of c.mirrorRanges || []) {
-      const m = document.createElement('div'); m.className = 'mir-stripe';
-      m.style.left = `${(r.start - c.start) * pps}px`; m.style.width = `${Math.max(2, (r.end - r.start) * pps)}px`;
-      m.title = `Mirrored ${fmtT(r.start)} – ${fmtT(r.end)}: ${r.ids.map((id) => (project.dancers.find((d) => d.id === id) || {}).name).filter(Boolean).join(', ')}`;
-      b.appendChild(m);
-    }
-    for (const r of c.turns || []) {
-      const m = document.createElement('div'); m.className = 'turn-tick';
-      m.style.left = `${Math.max(0, r.at) * pps}px`;
-      m.title = `${r.at <= 0 ? 'Whole move' : 'Turn at ' + fmtT(c.start + r.at)}: face ${facingName(r.deg).replace(/^The /, 'the ')} · ${r.ids.map((id) => (project.dancers.find((d) => d.id === id) || {}).name).filter(Boolean).join(', ')}`;
+    const rows = editRows.get(c.id);
+    for (const { kind, r } of choreoEdits(c)) {
+      const [s0, e0] = editSpan(c, kind, r);
+      const s1 = clamp(s0, 0, c.duration), e1 = clamp(e0, s1, c.duration);
+      const k = rows.get(r.id);
+      if (k >= 6) continue;
+      const m = document.createElement('div');
+      m.className = `tl-edit k-${kind}` + (state.selectedEdit === r.id ? ' sel' : '');
+      m.dataset.cid = c.id; m.dataset.eid = r.id;
+      m.style.left = `${s1 * pps}px`; m.style.width = `${Math.max(10, (e1 - s1) * pps)}px`;
+      m.style.top = `${HEAD + k * ROW}px`;
+      m.innerHTML = '<div class="eh l"></div><span class="el"></span><div class="eh r"></div>';
+      m.querySelector('.el').textContent = editLabel(c, kind, r);
+      m.title = `${EDIT_NAMES[kind]} · ${fmtT(c.start + s1)} – ${kind === 'turn' && r.len == null ? 'end of the move' : fmtT(c.start + e1)}\n${editLabel(c, kind, r)}\nDrag to move · drag an end to make it longer or shorter · click to edit · right-click for more`;
+      m.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        if (e.button !== 0) return;
+        if (state.playing) pause();
+        closeEditPop();
+        state.selectedEdit = r.id; state.selectedChoreo = c.id;
+        const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
+        state.drag = { type: 'tl-edit', c, kind, r, mode, x0: e.clientX, span0: [s1, e1], off0: r.offset || 0, moved: false, undoPushed: false };
+        for (const x of el.querySelectorAll('.tl-edit.sel')) x.classList.remove('sel');
+        m.classList.add('sel');
+      });
+      m.addEventListener('contextmenu', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        state.selectedEdit = r.id; state.selectedChoreo = c.id;
+        for (const x of el.querySelectorAll('.tl-edit.sel')) x.classList.remove('sel');
+        m.classList.add('sel');
+        showMenu(e.clientX, e.clientY, [
+          { label: 'Edit…', action: () => openEditPop(c.id, r.id) },
+          { label: 'Go to its start', action: () => { setTime(c.start + s1 + 0.01); followPlayhead(true); } },
+          { label: `Select ${r.ids.length === 1 ? 'that dancer' : `those ${r.ids.length} dancers`}`, action: () => { state.selected = new Set(r.ids); selectionChanged(); } },
+          { label: 'Duplicate', action: () => { mutate(() => { c[EDIT_LISTS[kind]].push({ ...r, id: uid(), ids: [...r.ids] }); }); } },
+          { sep: true },
+          { label: 'Delete', key: 'Delete', danger: true, action: () => removeEdit(c.id, r.id) }
+        ], EDIT_NAMES[kind]);
+      });
       b.appendChild(m);
     }
     b.addEventListener('mousedown', (e) => {
@@ -1738,18 +1787,27 @@ function renderChoreoTrack() {
       if (state.playing) pause();
       state.selectedChoreo = c.id;
       state.selected = new Set(c.dancerIds);
-      state.drag = { type: 'tl-clip', c, mode: e.target.classList.contains('r') ? 'r' : 'move', x0: e.clientX, s0: c.start, d0: c.duration, moved: false, undoPushed: false };
+      state.selectedEdit = null; closeEditPop();
+      state.drag = { type: 'tl-clip', c, mode: e.target.classList.contains('r') ? 'r' : 'move', x0: e.clientX, s0: c.start, d0: c.duration, mr0: (c.mirrorRanges || []).map((r) => [r.start, r.end]), moved: false, undoPushed: false };
       renderChoreoTrack(); renderDancerList(); renderSelectionProps(); drawStage();
       if (window.StageChoreo) window.StageChoreo.render();
     });
     b.addEventListener('contextmenu', (e) => {
       e.preventDefault(); e.stopPropagation();
+      const picked = c.dancerIds.filter((id) => state.selected.has(id));   // who was selected before the right-click
+      const forIds = picked.length ? picked : [...c.dancerIds];
       state.selectedChoreo = c.id; state.selected = new Set(c.dancerIds);
       renderChoreoTrack(); renderDancerList(); renderSelectionProps(); drawStage();
       showMenu(e.clientX, e.clientY, [
         { label: 'Go to its start', action: () => { setTime(c.start + 0.01); followPlayhead(true); } },
         { label: `Select its ${names.length} dancer${names.length === 1 ? '' : 's'}`, action: () => { state.selected = new Set(c.dancerIds); selectionChanged(); } },
         { label: 'Change who does it or mirror it…', action: () => { setTime(Math.max(state.time, c.start + 0.01)); showProps('choreo'); } },
+        { label: 'Add at the playhead', sub: [
+          { section: `For ${forIds.length < c.dancerIds.length ? (forIds.length === 1 ? (project.dancers.find((d) => d.id === forIds[0]) || {}).name : `the ${forIds.length} selected`) : 'everyone in it'}` },
+          { label: 'Mirror for a stretch', action: () => addEdit(c, 'mirror', forIds) },
+          { label: 'Turn to face another way', action: () => addEdit(c, 'turn', forIds) },
+          { label: 'Swap in a different move', action: () => addEdit(c, 'sub', forIds) }
+        ] },
         { label: 'Rename the move clip…', disabled: !clip, action: () => askText('Rename move clip', clip.name, { ok: 'Rename' }).then((v) => { if (v && v.trim()) { clip.name = v.trim(); markDirty(); renderChoreoTrack(); if (window.StageChoreo) window.StageChoreo.render(); } }) },
         { label: 'Show in the Choreo tab', action: () => setLeftTab('choreo') },
         { sep: true },
@@ -1767,7 +1825,11 @@ function choreoDragMove(e) {
   dr.moved = true;
   const dt = dx / state.pps;
   const clip = clipById(dr.c.clipId);
-  if (dr.mode === 'move') dr.c.start = snapTime(dr.s0 + dt, e.shiftKey);
+  if (dr.mode === 'move') {
+    dr.c.start = snapTime(dr.s0 + dt, e.shiftKey);
+    const d = dr.c.start - dr.s0;   // mirrored stretches are in timeline time: they move with the clip
+    (dr.c.mirrorRanges || []).forEach((r, k) => { if (dr.mr0[k]) { r.start = dr.mr0[k][0] + d; r.end = dr.mr0[k][1] + d; } });
+  }
   else {
     const max = clip ? clip.duration - dr.c.offset : Infinity;
     dr.c.duration = clamp(snapTime(dr.s0 + dr.d0 + dt, e.shiftKey) - dr.c.start, 0.2, max);
@@ -1775,6 +1837,151 @@ function choreoDragMove(e) {
   renderChoreoTrack();
   drawStage();
 }
+/** Dragging an edit bar: the middle moves it, the ends make it longer or shorter (snapping like everything else). */
+function editDragMove(e) {
+  const dr = state.drag, c = dr.c, r = dr.r;
+  const dx = e.clientX - dr.x0;
+  if (!dr.moved && Math.abs(dx) < 3) return;
+  if (!dr.undoPushed) { pushUndo(); dr.undoPushed = true; }
+  dr.moved = true;
+  const dt = dx / state.pps, MIN = 0.2;
+  const snapRel = (x) => snapTime(c.start + x, e.shiftKey) - c.start;
+  let [s, en] = dr.span0;
+  const toEnd = dr.kind === 'turn' && r.len == null;
+  if (dr.mode === 'move') {
+    if (toEnd) { r.at = Math.round(clamp(snapRel(s + dt), 0, c.duration - MIN) * 1000) / 1000; renderChoreoTrack(); return; }
+    const L = Math.min(en - s, c.duration);
+    s = clamp(snapRel(s + dt), 0, c.duration - L); en = s + L;
+  } else if (dr.mode === 'l') {
+    s = clamp(snapRel(s + dt), 0, en - MIN);
+    if (dr.kind === 'sub') r.offset = Math.max(0, Math.round((dr.off0 + s - dr.span0[0]) * 1000) / 1000);   // trims the start of the swapped move
+  } else en = clamp(snapRel(en + dt), s + MIN, c.duration);
+  setEditSpan(c, dr.kind, r, s, en);
+  renderChoreoTrack();
+}
+/** Add an edit to placement c at the playhead, for the selected dancers in it (or everyone in it), then open it. */
+function addEdit(c, kind, forIds) {
+  const sel = c.dancerIds.filter((id) => state.selected.has(id));
+  const ids = forIds && forIds.length ? [...forIds] : sel.length ? sel : [...c.dancerIds];
+  const rel = state.time >= c.start && state.time < c.start + c.duration - 0.25 ? Math.round((state.time - c.start) * 100) / 100 : 0;
+  const len = Math.min(c.duration - rel, 4);
+  const r = { id: uid(), ids };
+  if (kind === 'mirror') Object.assign(r, { start: c.start + rel, end: c.start + rel + len });
+  else if (kind === 'turn') Object.assign(r, { at: rel, len: null, deg: 180 });
+  else Object.assign(r, { at: rel, len, clipId: (state.clips.find((x) => x.id !== c.clipId) || {}).id || null, mirror: false, offset: 0 });
+  mutate(() => { (c[EDIT_LISTS[kind]] ||= []).push(r); });
+  state.selectedEdit = r.id;
+  renderChoreoTrack();
+  openEditPop(c.id, r.id);
+}
+function closeEditPop() { for (const p of document.querySelectorAll('.edit-pop')) p.remove(); }
+/** The little editor that opens when you click an edit bar: when, who, and what it does. */
+function openEditPop(cid, eid) {
+  closeEditPop();
+  const pop = document.createElement('div'); pop.className = 'pop edit-pop';
+  pop.addEventListener('mousedown', (e) => e.stopPropagation());
+  pop.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeEditPop(); });
+  document.body.appendChild(pop);
+  const change = (fn) => { const f = findEdit(cid, eid); if (!f) return; mutate(() => fn(f)); build(); };
+  const nm = (id) => (project.dancers.find((d) => d.id === id) || {}).name || '?';
+  function build() {
+    const f = findEdit(cid, eid);
+    if (!f) { closeEditPop(); return; }
+    const { c, kind, r } = f;
+    state.selectedEdit = eid;
+    pop.innerHTML = '';
+    const head = document.createElement('div'); head.className = 'pop-title ep-head';
+    head.innerHTML = '<span></span><button class="x" title="Close">✕</button>';
+    head.firstChild.textContent = EDIT_NAMES[kind];
+    head.lastChild.onclick = closeEditPop;
+    pop.appendChild(head);
+    // when
+    const [s, en] = editSpan(c, kind, r);
+    const row = document.createElement('div'); row.className = 'mir-row ep-times';
+    const timeIn = (label, val, set, endLabel) => {
+      const w = document.createElement('label'); w.className = 'mir-time';
+      w.innerHTML = '<span></span><input type="text">';
+      w.firstChild.textContent = label;
+      const i = w.lastChild; i.value = endLabel || fmtT(val);
+      i.title = useCounts() ? 'A count like 3·5, or seconds' : 'Seconds';
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
+      i.addEventListener('change', () => { const v = useCounts() ? parseCount(i.value) : parseFloat(i.value); if (v != null && Number.isFinite(v)) set(v); else build(); });
+      return w;
+    };
+    row.append(
+      timeIn('From', c.start + s, (v) => change((g) => { const [, e1] = editSpan(g.c, g.kind, g.r); setEditSpan(g.c, g.kind, g.r, clamp(v - g.c.start, 0, e1 - 0.2), e1); })),
+      timeIn('To', c.start + en, (v) => change((g) => { const [s1] = editSpan(g.c, g.kind, g.r); setEditSpan(g.c, g.kind, g.r, s1, clamp(v - g.c.start, s1 + 0.2, g.c.duration)); }), kind === 'turn' && r.len == null ? 'End' : null));
+    pop.appendChild(row);
+    // who
+    const who = document.createElement('div'); who.className = 'ep-who';
+    const all = btn('Everyone', () => change((g) => { g.r.ids = [...g.c.dancerIds]; }), { cls: 'ep-chip' + (r.ids.length === c.dancerIds.length ? ' on' : '') });
+    who.appendChild(all);
+    for (const id of c.dancerIds) {
+      who.appendChild(btn(nm(id), () => change((g) => {
+        if (g.r.ids.includes(id)) { if (g.r.ids.length > 1) g.r.ids = g.r.ids.filter((x) => x !== id); }
+        else g.r.ids.push(id);
+      }), { cls: 'ep-chip' + (r.ids.includes(id) ? ' on' : ''), title: r.ids.includes(id) ? 'Click to leave them out' : 'Click to include them' }));
+    }
+    pop.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: 'Who' }));
+    pop.appendChild(who);
+    // what
+    if (kind === 'turn') {
+      pop.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: 'Face' }));
+      const wrap = document.createElement('div'); wrap.className = 'face-wrap';
+      wrap.append(facingGrid([r.deg], r.ids.length, (deg) => change((g) => { g.r.deg = deg; })),
+        Object.assign(document.createElement('div'), { className: 'muted small', textContent: `${facingName(r.deg)}. Arrows match the stage view; ↓ is toward the audience.` }));
+      pop.appendChild(wrap);
+      if (r.len != null) pop.appendChild(btn('Keep facing this way to the end of the move', () => change((g) => { g.r.len = null; }), { cls: 'tonal wide ep-btn' }));
+    } else if (kind === 'sub') {
+      pop.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: 'Do instead' }));
+      const line = document.createElement('div'); line.className = 'ep-line';
+      const sl = document.createElement('select');
+      sl.innerHTML = '<option value="">No choreo (just stand)</option>' + state.clips.map((x) => `<option value="${x.id}">${String(x.name || 'Clip').replace(/[<>&"]/g, '')}</option>`).join('');
+      sl.value = r.clipId || '';
+      sl.addEventListener('change', () => change((g) => { g.r.clipId = sl.value || null; g.r.offset = 0; }));
+      const mb = btn('Mirror', () => change((g) => { g.r.mirror = !g.r.mirror; }), { cls: 'mirror-btn' + (r.mirror ? ' on' : ''), title: 'Do the swapped move mirrored (left and right swapped)', disabled: !r.clipId });
+      line.append(sl, mb);
+      pop.appendChild(line);
+    } else {
+      pop.appendChild(Object.assign(document.createElement('div'), { className: 'muted small ep-note', textContent: 'Their move flips left ↔ right between these times, then switches back.' }));
+    }
+    const foot = document.createElement('div'); foot.className = 'ep-foot';
+    foot.append(btn('Go to start', () => { setTime(c.start + s + 0.01); followPlayhead(true); }, { cls: 'text-btn' }),
+      btn('Delete', () => removeEdit(cid, eid), { cls: 'text-btn danger' }));
+    pop.appendChild(foot);
+    place();
+  }
+  function place() {
+    const bar = document.querySelector(`.tl-edit[data-eid="${eid}"]`);
+    const rc = bar ? bar.getBoundingClientRect() : { left: innerWidth / 2 - 140, top: innerHeight - 200 };
+    pop.style.left = `${clamp(rc.left, 8, innerWidth - pop.offsetWidth - 8)}px`;
+    pop.style.top = `${clamp(rc.top - pop.offsetHeight - 6, 8, innerHeight - pop.offsetHeight - 8)}px`;
+  }
+  build();
+  renderChoreoTrack();
+  place();
+}
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('.edit-pop, .tl-edit, .ctx-menu')) closeEditPop(); });
+/** A 3 × 3 grid of arrows for picking which way to face (they match the 2D stage view). */
+function facingGrid(curDegs, count, onPick) {
+  const flip = project.stage.audience === 'top' ? -1 : 1;
+  const grid = document.createElement('div'); grid.className = 'face-grid';
+  FACINGS.forEach((f) => {
+    if (!f) {
+      const c = document.createElement('div'); c.className = 'face-me';
+      c.textContent = count === 1 ? '●' : String(count);
+      grid.appendChild(c); return;
+    }
+    // screen arrow → stage direction (stage +y is toward the audience; the 2D view is turned 180° when the audience is at the top)
+    const deg = ((Math.round(Math.atan2(f[0] * flip, f[1] * flip) * 180 / Math.PI)) + 360) % 360;
+    const cur = curDegs.map((d) => ((Math.round(d) % 360) + 360) % 360);
+    const b = btn('', () => onPick(deg), { cls: 'face-btn' + (cur.every((c) => c === deg) ? ' on' : cur.includes(deg) ? ' part' : ''), title: `Face ${facingName(deg).replace(/^The /, 'the ')}` });
+    b.innerHTML = `<svg viewBox="-10 -10 20 20" width="16" height="16"><path d="M0 -7 L5 1 L1.6 1 L1.6 7 L-1.6 7 L-1.6 1 L-5 1 Z" fill="currentColor" transform="rotate(${Math.atan2(f[0], -f[1]) * 180 / Math.PI})"/></svg>`;
+    grid.appendChild(b);
+  });
+  return grid;
+}
+
 /** How far inside the stage area a dancer is at time t (negative = outside), in stage units. */
 function stageInset(id, t = state.time) {
   const S = project.stage, p = dancerPos(id, t);
@@ -1801,23 +2008,105 @@ function choreoMirrorAt(a, id, t) {
   }
   return base ? 1 - flip : flip;
 }
-/** Turning a dancer during a move: a placement's `turns` are { ids, at (seconds from the placement's start), deg }.
+/** Turning a dancer during a move: a placement's `turns` are { ids, at (seconds from the placement's start), deg, len }.
     deg is the way they face: 0 = the audience, 90 = stage left (their left), 180 = upstage, 270 = stage right.
-    A turn holds until the next one; the dancer turns over TURN_BLEND seconds the shorter way round. */
+    A turn lasts len seconds (null = to the end of the move); where turns overlap the later one wins, and outside
+    every turn they face the audience. The dancer turns over TURN_BLEND seconds the shorter way round. */
 const TURN_BLEND = 0.4;
 function angDiff(a, b) { return ((b - a) % 360 + 540) % 360 - 180; }
 function turnsFor(a, id) { return (a.turns || []).filter((r) => r.ids.includes(id)).sort((x, y) => x.at - y.at); }
 /** The way a dancer faces in this placement at time t, in degrees (0 = the audience). */
+function turnStep(list, rel) {
+  let v = 0, best = -Infinity;
+  for (const r of list) if (r.at <= rel + 1e-9 && (r.len == null || rel < r.at + r.len - 1e-9) && r.at >= best) { best = r.at; v = r.deg; }
+  return v;
+}
 function choreoFacingAt(a, id, t) {
-  const rel = t - a.start;
+  const rel = t - a.start, list = turnsFor(a, id);
+  if (!list.length) return 0;
+  const events = [...new Set(list.flatMap((r) => (r.len == null ? [r.at] : [r.at, r.at + r.len])))].sort((x, y) => x - y);
   let deg = 0;
-  for (const r of turnsFor(a, id)) {
-    if (r.at > rel) break;
-    const k = r.at <= 0 ? 1 : Math.min(1, (rel - r.at) / TURN_BLEND);
-    const s = k * k * (3 - 2 * k);
-    deg += angDiff(deg, r.deg) * s;
+  for (const e of events) {
+    if (e > rel) break;
+    const k = e <= 0 ? 1 : Math.min(1, (rel - e) / TURN_BLEND);
+    deg += angDiff(deg, turnStep(list, e)) * k * k * (3 - 2 * k);
   }
   return deg;
+}
+/** Swapped moves: a placement's `subs` are { ids, at, len, clipId (null = no choreo), mirror, offset }: those dancers
+    do another move (or none) for that stretch, blending over SUB_BLEND seconds at each end. Later ones win.
+    Returns { s, k } (k = 0–1, how far into the swap) or null. */
+const SUB_BLEND = 0.3;
+function choreoSubAt(a, id, t) {
+  const rel = t - a.start;
+  let best = null, bk = 0;
+  for (const s of a.subs || []) {
+    if (!s.ids.includes(id)) continue;
+    const k = clamp((rel - s.at) / SUB_BLEND + 0.5, 0, 1) * clamp((s.at + s.len - rel) / SUB_BLEND + 0.5, 0, 1);
+    if (k > 0 && (!best || s.at >= best.at)) { best = s; bk = k; }
+  }
+  return best ? { s: best, k: bk } : null;
+}
+/** What a dancer actually does at time t: { a (placement), sub, clipId, mirror } or null. */
+function effectiveChoreo(id, t = state.time) {
+  const a = choreoAt(id, t);
+  if (!a) return null;
+  const hit = choreoSubAt(a, id, t);
+  if (hit && hit.k >= 0.5) return { a, sub: hit.s, clipId: hit.s.clipId, mirror: hit.s.mirror };
+  return { a, sub: null, clipId: a.clipId, mirror: choreoMirror(a, id) };
+}
+
+/* ---- choreo edits as bars on the timeline: mirrored stretches, turns (facing) and swapped moves ---- */
+const EDIT_LISTS = { mirror: 'mirrorRanges', turn: 'turns', sub: 'subs' };
+/** All the edits on a placement, as { kind, r }. */
+function choreoEdits(c) { return Object.entries(EDIT_LISTS).flatMap(([kind, key]) => (c[key] || []).map((r) => ({ kind, r }))); }
+/** [start, end] of an edit in seconds from the start of its placement. */
+function editSpan(c, kind, r) {
+  if (kind === 'mirror') return [r.start - c.start, r.end - c.start];
+  if (kind === 'turn') return [Math.max(0, r.at), r.len == null ? c.duration : r.at + r.len];
+  return [r.at, r.at + r.len];
+}
+function setEditSpan(c, kind, r, s, e) {
+  const R = (x) => Math.round(x * 1000) / 1000;
+  if (kind === 'mirror') { r.start = R(c.start + s); r.end = R(c.start + e); }
+  else if (kind === 'turn') { r.at = R(s); r.len = e >= c.duration - 1e-3 ? null : R(e - s); }
+  else { r.at = R(s); r.len = R(e - s); }
+}
+/** Make an edit apply to exactly these dancers (of the ones it has), splitting the others off into a copy. */
+function isolateEdit(c, kind, r, ids) {
+  const inter = r.ids.filter((x) => ids.includes(x));
+  if (inter.length === r.ids.length) return r;
+  r.ids = r.ids.filter((x) => !ids.includes(x));
+  const n = { ...r, id: uid(), ids: inter };
+  c[EDIT_LISTS[kind]].push(n);
+  return n;
+}
+function findEdit(cid, eid) {
+  const c = project.choreo.find((x) => x.id === cid);
+  if (!c) return null;
+  const e = choreoEdits(c).find((x) => x.r.id === eid);
+  return e ? { c, ...e } : null;
+}
+function removeEdit(cid, eid) {
+  const f = findEdit(cid, eid);
+  if (!f) return;
+  closeEditPop();
+  mutate(() => { f.c[EDIT_LISTS[f.kind]] = f.c[EDIT_LISTS[f.kind]].filter((x) => x !== f.r); });
+  if (state.selectedEdit === eid) state.selectedEdit = null;
+}
+const EDIT_NAMES = { mirror: 'Mirrored stretch', turn: 'Facing', sub: 'Swapped move' };
+const FACE_ARROWS = ['↓', '↘', '→', '↗', '↑', '↖', '←', '↙'];
+function faceArrow(deg) { const flip = project.stage.audience === 'top' ? 4 : 0; return FACE_ARROWS[(Math.round((((deg % 360) + 360) % 360) / 45) + flip) % 8]; }
+function editWho(c, r) {
+  const nm = (id) => (project.dancers.find((d) => d.id === id) || {}).name || '?';
+  if (r.ids.length === c.dancerIds.length && c.dancerIds.length > 1) return 'everyone';
+  return r.ids.length > 3 ? `${r.ids.slice(0, 2).map(nm).join(', ')} +${r.ids.length - 2}` : r.ids.map(nm).join(', ');
+}
+function editLabel(c, kind, r) {
+  if (kind === 'mirror') return `↔ Mirrored · ${editWho(c, r)}`;
+  if (kind === 'turn') return `${faceArrow(r.deg)} ${facingName(r.deg, true)} · ${editWho(c, r)}`;
+  const clip = r.clipId && clipById(r.clipId);
+  return `⇄ ${r.clipId ? (clip ? clip.name : 'Missing clip') : 'No choreo'}${r.mirror ? ' (mirrored)' : ''} · ${editWho(c, r)}`;
 }
 /** The turn a dancer has at exactly this moment of the placement (within a frame), if any. */
 function turnAtTime(a, id, t) { return turnsFor(a, id).find((r) => Math.abs(a.start + Math.max(0, r.at) - t) < 0.02) || null; }
@@ -1839,17 +2128,32 @@ function choreoAt(id, t = state.time) {
 function choreoKey() {
   const t = state.time;
   return project.choreo.filter((a) => t >= a.start && t < a.start + a.duration).map((a) => a.id).join(',') + '|' +
-    [...state.selected].map((id) => { const a = choreoAt(id, t); return (isOffStage(id, t) ? 'o' : 'i') + (a && a.turns && a.turns.length ? Math.round(choreoFacingAt(a, id, t) / 45) : ''); }).join('');
+    [...state.selected].map((id) => { const a = choreoAt(id, t); const e = a && a.subs && a.subs.length ? effectiveChoreo(id, t) : null; return (isOffStage(id, t) ? 'o' : 'i') + (a && a.turns && a.turns.length ? Math.round(choreoFacingAt(a, id, t) / 45) : '') + (e && e.sub ? e.sub.id : ''); }).join('');
 }
 /** Give the selected dancers a different move (or none) at the playhead, keeping the same section of music. */
 function setDancersChoreo(ids, clipId, mirror) {
   const t = state.time;
+  const inA = new Map();
+  for (const id of ids) { const a = choreoAt(id, t); if (a) { if (!inA.has(a)) inA.set(a, []); inA.get(a).push(id); } }
   mutate(() => {
+    // dancers already in a move: a different move becomes a "swapped move" bar on that clip (whole move; drag its ends to shorten it)
+    for (const [a, mine] of inA) {
+      const rel = t - a.start, done = new Set();
+      a.subs ||= [];
+      for (const s0 of a.subs.filter((s) => rel >= s.at && rel < s.at + s.len && s.ids.some((x) => mine.includes(x)))) {
+        const s = isolateEdit(a, 'sub', s0, mine);
+        s.ids.forEach((x) => done.add(x));
+        if ((clipId || null) === a.clipId) a.subs = a.subs.filter((x) => x !== s);
+        else { s.clipId = clipId || null; s.offset = 0; }
+      }
+      const rest = mine.filter((x) => !done.has(x));
+      if (!rest.length || (clipId || null) === a.clipId) continue;
+      if (clipId && rest.length === a.dancerIds.length && !a.subs.length) { a.clipId = clipId; continue; }
+      a.subs.push({ id: uid(), ids: rest, at: 0, len: a.duration, clipId: clipId || null, mirror: rest.every((x) => choreoMirror(a, x)), offset: 0 });
+    }
     for (const id of ids) {
-      const cur = choreoAt(id, t);
-      if (cur && cur.clipId === clipId) { if (mirror != null) (cur.mirrorFor ||= {})[id] = mirror; continue; }
-      if (cur) { cur.dancerIds = cur.dancerIds.filter((x) => x !== id); if (cur.mirrorFor) delete cur.mirrorFor[id]; }
-      if (!clipId) continue;
+      if ([...inA.values()].some((m) => m.includes(id)) || !clipId) continue;
+      const cur = null;   // not doing a move here yet
       // join a placement of that clip already running here, or start one where the old move started
       let b = project.choreo.find((a) => a.clipId === clipId && t >= a.start && t < a.start + a.duration);
       if (!b) {
@@ -1883,20 +2187,22 @@ function renderChoreoProps(el, sel) {
       const o = document.createElement('span'); o.className = 'muted small'; o.textContent = 'Off stage · no choreo';
       r.appendChild(o); rows.appendChild(r); return;
     }
-    const cur = ids.map((id) => choreoAt(id));
-    const same = cur.every((a) => (a ? a.clipId : '') === (cur[0] ? cur[0].clipId : ''));
+    const cur = ids.map((id) => effectiveChoreo(id));
+    const cid = (e) => (e && e.clipId) || '';
+    const same = cur.every((e) => cid(e) === cid(cur[0]));
     const sl = document.createElement('select');
     sl.innerHTML = (same ? '' : '<option value="__mixed">Mixed</option>') + opts;
-    sl.value = same ? (cur[0] ? cur[0].clipId : '') : '__mixed';
+    sl.value = same ? cid(cur[0]) : '__mixed';
+    sl.title = 'Changing the move for dancers already in one adds a “swapped move” bar on that clip in the timeline: drag its ends to choose how long';
     sl.addEventListener('change', () => { if (sl.value !== '__mixed') setDancersChoreo(ids, sl.value || null, null); });
-    const mirrored = ids.map((id, k) => (cur[k] ? choreoMirror(cur[k], id) : false));
+    const mirrored = cur.map((e) => !!(e && e.mirror));
     const mb = document.createElement('button'); mb.textContent = 'Mirror';
     mb.className = 'mirror-btn' + (mirrored.every(Boolean) && cur.some(Boolean) ? ' on' : mirrored.some(Boolean) ? ' part' : '');
     mb.title = 'Do this move mirrored (left and right swapped)';
-    mb.disabled = !cur.some(Boolean);
+    mb.disabled = !cur.some((e) => e && e.clipId);
     mb.onclick = () => {
       const to = !mirrored.every(Boolean);
-      mutate(() => { ids.forEach((id, k) => { if (cur[k]) (cur[k].mirrorFor ||= {})[id] = to; }); });
+      mutate(() => { ids.forEach((id, k) => { const e = cur[k]; if (!e) return; if (e.sub) isolateEdit(e.a, 'sub', e.sub, [id]).mirror = to; else (e.a.mirrorFor ||= {})[id] = to; }); });
       if (window.StageChoreo) window.StageChoreo.render();
     };
     r.append(sl, mb);
@@ -1914,11 +2220,19 @@ function renderChoreoProps(el, sel) {
 /** The turns for the part of placement a after time T (when it's split there): each dancer keeps the way they face at T. */
 function splitTurns(a, T) {
   const rel = T - a.start, out = [];
-  for (const id of new Set((a.turns || []).flatMap((r) => r.ids))) {
-    const deg = ((Math.round(choreoFacingAt(a, id, T)) % 360) + 360) % 360;
-    if (deg) out.push({ id: uid(), ids: [id], at: 0, deg });
+  for (const r of a.turns || []) {
+    if (r.at >= rel) out.push({ ...r, id: uid(), ids: [...r.ids], at: r.at - rel });
+    else if (r.len == null || r.at + r.len > rel) out.push({ ...r, id: uid(), ids: [...r.ids], at: 0, len: r.len == null ? null : r.at + r.len - rel });
   }
-  for (const r of a.turns || []) if (r.at > rel + 1e-6) out.push({ ...r, id: uid(), ids: [...r.ids], at: r.at - rel });
+  return out;
+}
+/** The swapped moves for the part of placement a after T (a swap running across T keeps playing from where it was). */
+function splitSubs(a, T) {
+  const rel = T - a.start, out = [];
+  for (const r of a.subs || []) {
+    if (r.at >= rel) out.push({ ...r, id: uid(), ids: [...r.ids], at: r.at - rel });
+    else if (r.at + r.len > rel) out.push({ ...r, id: uid(), ids: [...r.ids], at: 0, len: r.at + r.len - rel, offset: (r.offset || 0) + rel - r.at });
+  }
   return out;
 }
 /** Turn the selected dancers to face another way during their move, from the start of the move or from the playhead. */
@@ -1939,22 +2253,8 @@ function renderFacing(el, sel) {
     seg.appendChild(b);
   }
   box.appendChild(seg);
-  const flip = project.stage.audience === 'top' ? -1 : 1;
-  const cur = ids.map((id) => { const a = choreoAt(id, t); return ((Math.round(choreoFacingAt(a, id, t)) % 360) + 360) % 360; });
-  const grid = document.createElement('div'); grid.className = 'face-grid';
-  FACINGS.forEach((f, n) => {
-    if (!f) {
-      const c = document.createElement('div'); c.className = 'face-me';
-      c.textContent = ids.length === 1 ? '●' : String(ids.length);
-      c.title = ids.length === 1 ? nameOf(ids[0]) : ids.map(nameOf).join(', ');
-      grid.appendChild(c); return;
-    }
-    // screen arrow → stage direction (stage +y is toward the audience; the 2D view is turned 180° when the audience is at the top)
-    const deg = ((Math.round(Math.atan2(f[0] * flip, f[1] * flip) * 180 / Math.PI)) + 360) % 360;
-    const b = btn('', () => setFacing(ids, deg, from), { cls: 'face-btn' + (cur.every((c) => c === deg) ? ' on' : cur.includes(deg) ? ' part' : ''), title: `Face ${facingName(deg).replace(/^The /, 'the ')}` });
-    b.innerHTML = `<svg viewBox="-10 -10 20 20" width="16" height="16"><path d="M0 -7 L5 1 L1.6 1 L1.6 7 L-1.6 7 L-1.6 1 L-5 1 Z" fill="currentColor" transform="rotate(${Math.atan2(f[0], -f[1]) * 180 / Math.PI})"/></svg>`;
-    grid.appendChild(b);
-  });
+  const cur = ids.map((id) => choreoFacingAt(choreoAt(id, t), id, t));
+  const grid = facingGrid(cur, ids.length, (deg) => setFacing(ids, deg, from));
   const wrap = document.createElement('div'); wrap.className = 'face-wrap';
   const side = document.createElement('div'); side.className = 'muted small';
   side.textContent = (from === 'start' ? 'Pick the way to face for their whole move. ' : `Pick the way to turn at ${fmtT(t)}. `) + 'Arrows match the stage view: ↓ is toward the audience.';
@@ -1969,7 +2269,7 @@ function renderFacing(el, sel) {
     for (const { a, r } of list.sort((x, y) => x.a.start + x.r.at - y.a.start - y.r.at)) {
       const it = document.createElement('div'); it.className = 'mir-item face-item';
       it.innerHTML = '<button class="go"></button><button class="x" title="Remove this turn">✕</button>';
-      it.querySelector('.go').textContent = `${r.at <= 0 ? 'Whole move' : fmtT(a.start + r.at)} → ${facingName(r.deg, true)} · ${r.ids.map(nameOf).join(', ')}`;
+      it.querySelector('.go').textContent = `${r.at <= 0 && r.len == null ? 'Whole move' : fmtT(a.start + r.at) + (r.len == null ? '' : ' – ' + fmtT(a.start + r.at + r.len))} → ${facingName(r.deg, true)} · ${r.ids.map(nameOf).join(', ')}`;
       it.querySelector('.go').title = `Go to this turn (face ${facingName(r.deg).replace(/^The /, 'the ')})`;
       it.querySelector('.go').onclick = () => setTime(a.start + Math.max(0, r.at) + 0.01);
       it.querySelector('.x').onclick = () => mutate(() => { a.turns = a.turns.filter((x) => x !== r); });
@@ -1987,6 +2287,7 @@ function setFacing(ids, deg, from) {
       const a = choreoAt(id, t);
       if (!a) continue;
       const at = from === 'start' ? 0 : Math.round(Math.max(0, t - a.start) * 1000) / 1000;
+      if (from === 'start') a.turns = (a.turns || []).map((r) => (r.ids.includes(id) && r.at <= 0.02 ? { ...r, ids: r.ids.filter((x) => x !== id) } : r)).filter((r) => r.ids.length);
       a.turns = (a.turns || []).map((r) => {
         if (!r.ids.includes(id) || Math.abs(r.at - at) > 0.02 && !(at === 0 && r.at <= 0)) return r;
         return { ...r, ids: r.ids.filter((x) => x !== id) };            // replace this dancer's turn at the same moment
@@ -1995,7 +2296,7 @@ function setFacing(ids, deg, from) {
       if (at > 0 && Math.abs(angDiff(prev, deg)) < 1) continue;          // already facing that way here
       if (at === 0 && deg === 0) continue;                                // facing the audience is the default
       const same = a.turns.find((r) => Math.abs(r.at - at) <= 0.02 && r.deg === deg);
-      if (same) same.ids.push(id); else a.turns.push({ id: uid(), ids: [id], at, deg });
+      if (same) same.ids.push(id); else a.turns.push({ id: uid(), ids: [id], at, deg, len: null });
     }
   });
   flashNote(`${ids.length === 1 ? (project.dancers.find((d) => d.id === ids[0]) || {}).name : `${ids.length} dancers`} face ${facingName(deg).replace(/^The /, 'the ')}${from === 'start' ? ' for the whole move' : ' from ' + fmtT(t)}`);
@@ -2106,6 +2407,7 @@ function timelineDragMove(e) {
   const dr = state.drag;
   if (dr.type === 'tl-scrub') { setTime(timeFromEvent(e)); return; }
   if (dr.type === 'tl-clip') { choreoDragMove(e); return; }
+  if (dr.type === 'tl-edit') { editDragMove(e); return; }
   const dxPx = e.clientX - dr.x0;
   if (!dr.moved && Math.abs(dxPx) < 3) return;
   if (!dr.undoPushed) { pushUndo(); dr.undoPushed = true; }
@@ -3196,10 +3498,11 @@ function applyAutoRoute(plan) {
       if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m]));
       for (const r of pl.mirrorRanges || []) r.ids = r.ids.map(mapId);
       for (const r of pl.turns || []) r.ids = r.ids.map(mapId);
+      for (const r of pl.subs || []) r.ids = r.ids.map(mapId);
     };
     if (a.start >= T - 1e-6) remap(a);
     else if (a.start + a.duration > T + 1e-6) {
-      const b = { ...a, id: uid(), start: T, offset: (a.offset || 0) + (T - a.start), duration: a.start + a.duration - T, dancerIds: [...a.dancerIds], mirrorFor: { ...(a.mirrorFor || {}) }, mirrorRanges: (a.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })), turns: splitTurns(a, T) };
+      const b = { ...a, id: uid(), start: T, offset: (a.offset || 0) + (T - a.start), duration: a.start + a.duration - T, dancerIds: [...a.dancerIds], mirrorFor: { ...(a.mirrorFor || {}) }, mirrorRanges: (a.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })), turns: splitTurns(a, T), subs: splitSubs(a, T) };
       a.duration = T - a.start;
       remap(b); add.push(b);
     }
@@ -3270,10 +3573,10 @@ function relabelFrom(T, take, skipDraftId) {
   const add = [];
   for (const c of project.choreo) {
     if (!c.dancerIds.some((id) => mapId(id) !== id)) continue;
-    const remap = (pl) => { pl.dancerIds = pl.dancerIds.map(mapId); if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m])); for (const r of pl.mirrorRanges || []) r.ids = r.ids.map(mapId); for (const r of pl.turns || []) r.ids = r.ids.map(mapId); };
+    const remap = (pl) => { pl.dancerIds = pl.dancerIds.map(mapId); if (pl.mirrorFor) pl.mirrorFor = Object.fromEntries(Object.entries(pl.mirrorFor).map(([id, m]) => [mapId(id), m])); for (const r of pl.mirrorRanges || []) r.ids = r.ids.map(mapId); for (const r of pl.turns || []) r.ids = r.ids.map(mapId); for (const r of pl.subs || []) r.ids = r.ids.map(mapId); };
     if (c.start >= T - 1e-6) remap(c);
     else if (c.start + c.duration > T + 1e-6) {
-      const b = { ...c, id: uid(), start: T, offset: (c.offset || 0) + (T - c.start), duration: c.start + c.duration - T, dancerIds: [...c.dancerIds], mirrorFor: { ...(c.mirrorFor || {}) }, mirrorRanges: (c.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })), turns: splitTurns(c, T) };
+      const b = { ...c, id: uid(), start: T, offset: (c.offset || 0) + (T - c.start), duration: c.start + c.duration - T, dancerIds: [...c.dancerIds], mirrorFor: { ...(c.mirrorFor || {}) }, mirrorRanges: (c.mirrorRanges || []).map((r) => ({ ...r, ids: [...r.ids] })), turns: splitTurns(c, T), subs: splitSubs(c, T) };
       c.duration = T - c.start; remap(b); add.push(b);
     }
   }
@@ -3761,6 +4064,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '[') gotoFormation(-1);
   else if (e.key === ']') gotoFormation(1);
   else if (e.key === 'Home') { setTime(0); tlScroll.scrollLeft = 0; }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedEdit && state.selectedChoreo && findEdit(state.selectedChoreo, state.selectedEdit)) { removeEdit(state.selectedChoreo, state.selectedEdit); }
   else if (e.key === 'Delete' && state.selectedChoreo) { removeChoreo(state.selectedChoreo); }
 });
 
@@ -3880,7 +4184,7 @@ window.__stageflow = {
   skillOf, hasBeats, beatAt, timeOfBeat, countLabel, countOf, phraseIndexes, parseCount, fmtT, updateTimeDisplay,
   mutate, pause, play, togglePlay, renderAll, showView, saveProject, newProject, confirmDiscard, defaultProject, normalizeProject, exportPng,
   askText, formations, activeFormation, panelFormationIndex, timelineDuration, fmtTime, fmtNum, uid, ICONS, btn, setLeftTab, setPanel, setVolume,
-  removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, dancerLook, layerChoreo, blockIndexAt,
+  removeChoreo, clipById, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, choreoSubAt, dancerLook, layerChoreo, blockIndexAt,
   drawStage: () => drawStage(), saveNotice,
   renderChoreoUI: () => window.StageChoreo && window.StageChoreo.render()
 };

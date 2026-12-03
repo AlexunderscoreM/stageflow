@@ -246,17 +246,17 @@ body.platform-darwin #btnMenu, body.platform-web #btnMenu { display: none; }
 .play-btn .ic { width: 18px; height: 18px; }
 #timeDisplay { font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 500; min-width: 80px; margin-left: 4px; }
 #zoom { width: 140px; }
-.tl-body { display: flex; height: 182px; border-top: 1px solid var(--border); }
+.tl-body { display: flex; height: calc(152px + var(--choreo-h, 30px)); border-top: 1px solid var(--border); }
 .tl-labels { width: 96px; flex: none; border-right: 1px solid var(--border); }
 .tl-labels .lbl { color: var(--muted); font-size: 11px; padding: 0 12px; display: flex; align-items: center; letter-spacing: .4px; }
 .lbl.ruler, .row-ruler { height: 26px; }
 .lbl.wave, .row-wave { height: 60px; }
 .lbl.track, #tlTrack { height: 52px; }
-.lbl.choreo, #tlChoreo { height: 30px; }
+.lbl.choreo, #tlChoreo { height: var(--choreo-h, 30px); }
 #tlChoreo { position: relative; border-top: 1px dashed var(--border); }
 .tl-viewport { position: relative; flex: 1; min-width: 0; }
 #tlScroll { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden; }
-#tlContent { position: relative; height: 168px; }
+#tlContent { position: relative; height: calc(138px + var(--choreo-h, 30px)); }
 .row-ruler, .row-wave, #tlTrack { cursor: text; }
 #tlTrack { position: relative; }
 #tlCanvas { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -653,8 +653,8 @@ body.platform-darwin #btnMenu, body.platform-web #btnMenu { display: none; }
 .lbl.drafts, #tlDrafts { height: 30px; display: none; }
 body.has-drafts .lbl.drafts { display: flex; }
 body.has-drafts #tlDrafts { display: block; }
-body.has-drafts .tl-body { height: 212px; }
-body.has-drafts #tlContent { height: 198px; }
+body.has-drafts .tl-body { height: calc(182px + var(--choreo-h, 30px)); }
+body.has-drafts #tlContent { height: calc(168px + var(--choreo-h, 30px)); }
 #tlDrafts { position: relative; border-top: 1px dashed var(--border); }
 .tl-draft { position: absolute; top: 4px; height: 22px; border-radius: 6px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 4px; font-size: 11px; cursor: pointer; overflow: hidden; white-space: nowrap;
   background: rgba(129,201,149,.12); border: 1px dashed rgba(129,201,149,.6); color: #a8dab5; }
@@ -733,7 +733,6 @@ body.has-drafts #tlContent { height: 198px; }
 .mir-item .go { flex: 1; text-align: left; padding: 4px 8px; font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mir-item .x { padding: 4px 8px; color: var(--muted); }
 .tl-clip { overflow: hidden; }
-.tl-clip .mir-stripe { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(197,138,249,.55) 0 4px, rgba(197,138,249,.2) 4px 8px); pointer-events: none; }
 
 /* ---- UI reorganisation: folds, popover, submenus, how-to notes ---- */
 details.fold > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
@@ -805,4 +804,33 @@ details.how p { margin: 6px 0 0; line-height: 1.45; }
 .face-btn.part { border: 1px dashed var(--muted); color: var(--text); }
 .face-me { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(255,255,255,.06); font-size: 10px; font-weight: 600; color: var(--muted); overflow: hidden; }
 .face-item { background: rgba(168,199,250,.1); }
-.tl-clip .turn-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fde293; pointer-events: none; }
+
+/* choreo edits as little bars on their clip: mirrored stretches, turns (facing), swapped moves */
+.tl-clip .lbl { display: block; height: 16px; line-height: 16px; }
+.tl-edit { position: absolute; height: 12px; border-radius: 4px; font-size: 9.5px; line-height: 12px; color: #1f1f1f; cursor: grab; display: flex; align-items: center; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,.25); }
+.tl-edit:active { cursor: grabbing; }
+.tl-edit .el { flex: 1; min-width: 0; padding: 0 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; font-weight: 600; }
+.tl-edit .eh { width: 5px; align-self: stretch; cursor: ew-resize; flex: none; }
+.tl-edit .eh:hover { background: rgba(0,0,0,.25); }
+.tl-edit.k-mirror { background: repeating-linear-gradient(135deg, #d7aefb 0 5px, #c58af9 5px 10px); }
+.tl-edit.k-turn { background: #fde293; }
+.tl-edit.k-sub { background: #81c995; }
+.tl-edit:hover { filter: brightness(1.08); }
+.tl-edit.sel { box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px rgba(0,0,0,.3); z-index: 2; }
+.edit-pop { position: fixed; width: 300px; z-index: 60; max-height: 70vh; overflow-y: auto; }
+.edit-pop .ep-head { display: flex; align-items: center; justify-content: space-between; }
+.edit-pop .ep-head .x { color: var(--muted); padding: 2px 6px; }
+.edit-pop .sub-title { margin-top: 10px; }
+.edit-pop .ep-who { display: flex; flex-wrap: wrap; gap: 4px; max-height: 96px; overflow-y: auto; }
+.edit-pop .ep-chip { font-size: 11px; padding: 3px 8px; border-radius: 12px; background: var(--surface-2); color: var(--muted); }
+.edit-pop .ep-chip.on { background: rgba(168,199,250,.22); color: var(--primary); }
+.edit-pop .ep-line { display: flex; gap: 6px; align-items: center; }
+.edit-pop .ep-line select { flex: 1; min-width: 0; }
+.edit-pop .ep-btn { margin-top: 8px; }
+.edit-pop .ep-note { margin-top: 8px; }
+.edit-pop .ep-foot { display: flex; justify-content: space-between; margin-top: 12px; }
+.edit-pop .text-btn.danger { color: #f28b82; }
+.edit-pop .mirror-btn { flex: none; font-size: 11px; padding: 4px 10px; border-radius: 12px; border: 1px solid rgba(255,255,255,.15); color: var(--muted); }
+.edit-pop .mirror-btn.on { background: rgba(168,199,250,.18); color: var(--primary); border-color: transparent; }
+.edit-pop .mirror-btn:disabled { opacity: .4; }
+.tl-clip.has-edits { align-items: flex-start; }
