@@ -425,13 +425,18 @@ async function analyzeVideo(file) {
     const unSq = (l) => ({ ...l, x: (l.x * side - ox) / (vw * sc), y: (l.y * side - oy) / (vh * sc) });
     const raw = [];
     let found = 0;
+    // the pose model is kept between videos and needs ever-increasing timestamps, so each video carries on
+    // from where the last one stopped (with a gap) instead of starting again at 0
+    const tsBase = (lm._sfLastTs || 0) + 60000;
     for (let k = 0; k < total; k++) {
       if (job.cancelled) throw new Error('cancelled');
       const t = Math.min(duration - 0.001, k / fps);
       await seek(video, t);
       sqx.fillStyle = '#000'; sqx.fillRect(0, 0, side, side);
       sqx.drawImage(video, ox, oy, vw * sc, vh * sc);
-      const r = lm.detectForVideo(sq, Math.round(t * 1000) + 1);
+      const ts = Math.max((lm._sfLastTs || 0) + 1, tsBase + Math.round(t * 1000) + 1);
+      lm._sfLastTs = ts;
+      const r = lm.detectForVideo(sq, ts);
       const world = r.worldLandmarks && r.worldLandmarks[0];
       const img = r.landmarks && r.landmarks[0] && r.landmarks[0].map(unSq);
       let ok = false;
