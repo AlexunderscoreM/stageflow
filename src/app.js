@@ -4849,7 +4849,7 @@ window.__stageflow = {
   skillOf, hasBeats, beatAt, timeOfBeat, countLabel, countOf, phraseIndexes, parseCount, fmtT, updateTimeDisplay,
   mutate, pause, play, togglePlay, renderAll, showView, saveProject, newProject, confirmDiscard, defaultProject, normalizeProject, exportPng,
   askText, formations, activeFormation, panelFormationIndex, timelineDuration, fmtTime, fmtNum, uid, ICONS, btn, setLeftTab, setPanel, setVolume,
-  removeChoreo, clipById, choreoLayerAt, addChoreoLayer, openLayerPop, deleteChoreoLayer, choreoLayers, groups, newGroupFormation, offStageSpot, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, choreoSubAt, dancerLook, layerChoreo, blockIndexAt,
+  removeChoreo, clipById, choreoAt, choreoLayerAt, addChoreoLayer, openLayerPop, deleteChoreoLayer, choreoLayers, groups, newGroupFormation, offStageSpot, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, choreoSubAt, dancerLook, layerChoreo, blockIndexAt,
   drawStage: () => drawStage(), saveNotice,
   renderChoreoUI: () => window.StageChoreo && window.StageChoreo.render()
 };
