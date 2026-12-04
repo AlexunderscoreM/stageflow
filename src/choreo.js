@@ -408,7 +408,7 @@ async function analyzeVideo(file) {
     const vb = video.parentElement;
     vb.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
     vb.style.width = video.videoHeight > video.videoWidth ? `${Math.round(360 * video.videoWidth / video.videoHeight)}px` : '100%';
-    const lm = await getLandmarker(status, quality);
+    let lm = await getLandmarker(status, quality);
     const wantDetail = !$('#choreoDetail') || $('#choreoDetail').checked;
     if (wantDetail) await getDetail(status);
     const rawDetail = [];
@@ -434,9 +434,20 @@ async function analyzeVideo(file) {
       await seek(video, t);
       sqx.fillStyle = '#000'; sqx.fillRect(0, 0, side, side);
       sqx.drawImage(video, ox, oy, vw * sc, vh * sc);
-      const ts = Math.max((lm._sfLastTs || 0) + 1, tsBase + Math.round(t * 1000) + 1);
+      let ts = Math.max((lm._sfLastTs || 0) + 1, tsBase + Math.round(t * 1000) + 1);
       lm._sfLastTs = ts;
-      const r = lm.detectForVideo(sq, ts);
+      let r;
+      try { r = lm.detectForVideo(sq, ts); }
+      catch (e) {
+        // the model got out of step with its timestamps: start a fresh one and carry on with this frame
+        if (!/timestamp/i.test(String(e && e.message))) throw e;
+        try { lm.close(); } catch { /* already gone */ }
+        delete landmarkers[quality];
+        lm = await getLandmarker(status, quality);
+        ts = Math.round(t * 1000) + 1;
+        lm._sfLastTs = ts;
+        r = lm.detectForVideo(sq, ts);
+      }
       const world = r.worldLandmarks && r.worldLandmarks[0];
       const img = r.landmarks && r.landmarks[0] && r.landmarks[0].map(unSq);
       let ok = false;
