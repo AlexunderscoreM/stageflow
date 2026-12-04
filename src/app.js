@@ -2249,8 +2249,8 @@ function renderChoreoTrack() {
     b.style.top = `${laneTop[lane.get(c.id)]}px`;
     b.style.height = `${laneH[lane.get(c.id)] - 2}px`;
     const names = c.dancerIds.map((id) => (project.dancers.find((d) => d.id === id) || {}).name).filter(Boolean);
-    b.title = `${clip ? clip.name : 'Missing clip'}\n${fmtTime(c.start)} – ${fmtTime(c.start + c.duration)}\nOn: ${names.join(', ') || 'nobody'}\nDrag to move · drag the right edge to trim · Delete to remove`;
-    b.innerHTML = '<span class="lbl"></span><div class="h r"></div>';
+    b.title = `${clip ? clip.name : 'Missing clip'}\n${fmtTime(c.start)} – ${fmtTime(c.start + c.duration)}\nOn: ${names.join(', ') || 'nobody'}\nDrag to move · drag the left edge to trim the start, the right edge to trim the end · Delete to remove`;
+    b.innerHTML = '<div class="h l"></div><span class="lbl"></span><div class="h r"></div>';
     b.querySelector('.lbl').textContent = `${clip ? clip.name : 'Missing clip'} · ${names.length} dancer${names.length === 1 ? '' : 's'}`;
     const rows = editRows.get(c.id);
     for (const { kind, r } of choreoEdits(c)) {
@@ -2300,7 +2300,8 @@ function renderChoreoTrack() {
       state.selectedChoreo = c.id;
       state.selected = new Set(c.dancerIds);
       state.selectedEdit = null; state.selectedGroup = null; state.selectedLayer = null; closeEditPop();
-      state.drag = { type: 'tl-clip', c, mode: e.target.classList.contains('r') ? 'r' : 'move', x0: e.clientX, s0: c.start, d0: c.duration, mr0: (c.mirrorRanges || []).map((r) => [r.start, r.end]), moved: false, undoPushed: false };
+      const hm = e.target.classList.contains('h') ? (e.target.classList.contains('r') ? 'r' : 'l') : 'move';
+      state.drag = { type: 'tl-clip', c, mode: hm, x0: e.clientX, s0: c.start, d0: c.duration, off0: c.offset || 0, mr0: (c.mirrorRanges || []).map((r) => [r.start, r.end]), at0: [...(c.turns || []), ...(c.subs || [])].map((r) => [r, r.at]), moved: false, undoPushed: false };
       renderChoreoTrack(); renderDancerList(); renderSelectionProps(); drawStage();
       if (window.StageChoreo) window.StageChoreo.render();
     });
@@ -2341,6 +2342,13 @@ function choreoDragMove(e) {
     dr.c.start = snapTime(dr.s0 + dt, e.shiftKey);
     const d = dr.c.start - dr.s0;   // mirrored stretches are in timeline time: they move with the clip
     (dr.c.mirrorRanges || []).forEach((r, k) => { if (dr.mr0[k]) { r.start = dr.mr0[k][0] + d; r.end = dr.mr0[k][1] + d; } });
+  }
+  else if (dr.mode === 'l') {
+    // trim the start: skip into the video by the same amount, the end stays where it is
+    const s = clamp(snapTime(dr.s0 + dt, e.shiftKey), dr.s0 - dr.off0, dr.s0 + dr.d0 - 0.2);
+    const d = s - dr.s0;
+    dr.c.start = s; dr.c.offset = Math.round((dr.off0 + d) * 1000) / 1000; dr.c.duration = dr.d0 - d;
+    for (const [r, at] of dr.at0) r.at = at - d;   // turns and swaps keep their place in the music
   }
   else {
     const max = clip ? clip.duration - dr.c.offset : Infinity;
