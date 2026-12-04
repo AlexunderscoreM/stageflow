@@ -687,7 +687,70 @@ function pickFile(sel, mode) {
 // File operations
 // ---------------------------------------------------------------------------
 function serialize() {
-  return JSON.stringify({ ...project, audio: state.audioData || null, clips: state.clips });
+  return JSON.stringify({ ...project, audio: state.audioData || null, clips: state.clips.map(packClip) });
+}
+
+/* Move clips hold tens of thousands of numbers. Saved as plain JSON a minute of video is several MB, which makes
+   saving and cloud sync slow, so each track is stored as 16-bit numbers in base64 (about 3 times smaller) and
+   expanded again on load. Files written before this still load as they are. */
+function packTrack(arr) {
+  if (!Array.isArray(arr) || arr.length < 8) return arr;
+  let w = 0, max = 0;
+  const nulls = [];
+  for (let i = 0; i < arr.length; i++) {
+    const f = arr[i];
+    if (f == null) { nulls.push(i); continue; }
+    const row = typeof f === 'number' ? [f] : f;
+    if (!Array.isArray(row)) return arr;
+    if (!w) w = row.length; else if (row.length !== w) return arr;
+    for (const v of row) { if (typeof v !== 'number' || !isFinite(v)) return arr; const m = Math.abs(v); if (m > max) max = m; }
+  }
+  if (!w) return arr;
+  const scale = Math.max(1e-4, max / 32000);
+  const q = new Int16Array(arr.length * w);
+  for (let i = 0; i < arr.length; i++) {
+    const f = arr[i];
+    if (f == null) continue;
+    if (typeof f === 'number') q[i] = Math.round(f / scale);
+    else for (let j = 0; j < w; j++) q[i * w + j] = Math.round(f[j] / scale);
+  }
+  const bytes = new Uint8Array(q.buffer);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return { $pk: 1, n: arr.length, w, flat: typeof arr.find((x) => x != null) === 'number', s: scale, nulls, d: btoa(bin) };
+}
+function unpackTrack(o) {
+  if (!o || o.$pk !== 1 || typeof o.d !== 'string') return o;
+  const bin = atob(o.d), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const q = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+  const nul = new Set(o.nulls || []), w = o.w, s = o.s, round = s < 1e-3 ? 1e4 : 1e3, out = new Array(o.n);
+  for (let i = 0; i < o.n; i++) {
+    if (nul.has(i)) { out[i] = null; continue; }
+    if (o.flat) { out[i] = Math.round(q[i] * s * round) / round; continue; }
+    const row = new Array(w);
+    for (let j = 0; j < w; j++) row[j] = Math.round(q[i * w + j] * s * round) / round;
+    out[i] = row;
+  }
+  return out;
+}
+function packClip(c) {
+  if (!c || !Array.isArray(c.frames)) return c;
+  return {
+    ...c, frames: packTrack(c.frames), lift: packTrack(c.lift),
+    hands: Array.isArray(c.hands) ? c.hands.map((h) => (h && Array.isArray(h.frames) ? { ...h, frames: packTrack(h.frames), w: packTrack(h.w) } : h)) : c.hands,
+    head: c.head && Array.isArray(c.head.frames) ? { ...c.head, frames: packTrack(c.head.frames), w: packTrack(c.head.w) } : c.head
+  };
+}
+function unpackClip(c) {
+  if (!c || typeof c !== 'object') return c;
+  try {
+    return {
+      ...c, frames: unpackTrack(c.frames), lift: unpackTrack(c.lift),
+      hands: Array.isArray(c.hands) ? c.hands.map((h) => (h ? { ...h, frames: unpackTrack(h.frames), w: unpackTrack(h.w) } : h)) : c.hands,
+      head: c.head ? { ...c.head, frames: unpackTrack(c.head.frames), w: unpackTrack(c.head.w) } : c.head
+    };
+  } catch (e) { console.error('Could not read move clip', c.name, e); return { ...c, frames: [] }; }
 }
 
 async function saveProject(saveAs = false, { auto = false } = {}) {
@@ -759,7 +822,7 @@ async function loadProjectText(text, filePath, opts = {}) {
   pause();
   project = normalizeProject(data);
   if (!data.name && filePath) project.name = filePath.split(/[\\/]/).pop().replace(/\.(stageflow|json)$/i, '');
-  state.clips = Array.isArray(data.clips) ? data.clips : [];
+  state.clips = Array.isArray(data.clips) ? data.clips.filter(Boolean).map(unpackClip) : [];
   state.selectedChoreo = null;
   state.setName = opts.setName || null;
   showView('editor');
@@ -2694,8 +2757,11 @@ function facingName(deg, short) {
 }
 
 /** The placement (move clip on the timeline) a dancer performs at time t, or null. */
+/** The move a dancer is doing at time t. When moves overlap on the same dancer, the one that starts latest is on top. */
 function choreoAt(id, t = state.time) {
-  return project.choreo.find((a) => t >= a.start && t < a.start + a.duration && a.dancerIds.includes(id)) || null;
+  let best = null;
+  for (const a of project.choreo) if (t >= a.start && t < a.start + a.duration && a.dancerIds.includes(id) && (!best || a.start >= best.start)) best = a;
+  return best;
 }
 function choreoKey() {
   const t = state.time;

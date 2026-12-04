@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('stageflowDesktop', {
   saveProject: inv('project:save'),
   openAudio: () => ipcRenderer.invoke('audio:open'),
   openVideo: () => ipcRenderer.invoke('video:open'),
+  readVideo: (filePath) => ipcRenderer.invoke('video:read', filePath),
   openPdf: () => ipcRenderer.invoke('pdfin:open'),
   // exports
   captureStage: inv('png:capture'),

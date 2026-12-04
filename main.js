@@ -166,10 +166,16 @@ ipcMain.handle('audio:open', async () => {
 });
 
 ipcMain.handle('video:open', async () => {
-  const res = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: VIDEO_FILTERS });
+  const res = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'], filters: VIDEO_FILTERS });
   if (res.canceled || !res.filePaths.length) return null;
-  const filePath = res.filePaths[0];
-  return { name: path.basename(filePath), data: new Uint8Array(fs.readFileSync(filePath)) };
+  // only names and paths here: each video is read when its turn in the analysis queue comes, so picking many big files is cheap
+  for (const p of res.filePaths) pickedVideos.add(p);
+  return res.filePaths.map((filePath) => ({ name: path.basename(filePath), path: filePath }));
+});
+const pickedVideos = new Set();
+ipcMain.handle('video:read', async (_e, filePath) => {
+  if (!pickedVideos.has(filePath)) throw new Error('Pick the video again.');
+  return new Uint8Array(await fs.promises.readFile(filePath));
 });
 
 ipcMain.handle('pdfin:open', async () => {

@@ -145,8 +145,10 @@ function trackDetail(video, px, vis) {
 // ---------------------------------------------------------------------------
 function seek(video, t) {
   return new Promise((resolve) => {
-    const done = () => { video.removeEventListener('seeked', done); resolve(); };
+    let timer = null;
+    const done = () => { clearTimeout(timer); video.removeEventListener('seeked', done); resolve(); };
     video.addEventListener('seeked', done);
+    timer = setTimeout(done, 4000);   // a frame that never finishes seeking (damaged file) must not hang the analysis
     video.currentTime = t;
   });
 }
@@ -387,16 +389,65 @@ function processDetail(det, frames, fps) {
 // ---------------------------------------------------------------------------
 // Analysis
 // ---------------------------------------------------------------------------
-async function analyzeVideo(file) {
-  if (job) return;
+/* Videos are analyzed one after another: pick or drop as many as you like and they queue up. */
+const queue = [];
+let batch = { total: 0, done: 0, made: [], failed: [] };
+function analyzeVideo(file) {
+  return new Promise((resolve) => {
+    if (!job && !queue.length) batch = { total: 0, done: 0, made: [], failed: [] };
+    batch.total++;
+    queue.push({ file, resolve });
+    showQueue();
+    if (!job) runQueue();
+  });
+}
+async function runQueue() {
+  while (queue.length) {
+    const { file, resolve } = queue.shift();
+    showQueue();
+    let clip = null;
+    try { clip = await analyzeOne(file); } catch (e) { console.error(e); }
+    batch.done++;
+    if (clip) batch.made.push(clip.name); else if (!lastCancelled) batch.failed.push(`${file.name}: ${lastError || 'could not be analyzed'}`);
+    resolve(clip);
+  }
+  showQueue();
+  if (batch.total > 1) {
+    const st = $('#choreoStatus');
+    st.textContent = `Finished ${batch.total} videos: ${batch.made.length} move clip${batch.made.length === 1 ? '' : 's'} made` +
+      (batch.failed.length ? `. Not made: ${batch.failed.join(' · ')}` : '') + '. Select dancers and press + (or ◆ for a layer) on a clip to use it.';
+  }
+}
+function showQueue() {
+  const el = $('#choreoQueue');
+  if (!el) return;
+  el.innerHTML = '';
+  if (!queue.length) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  el.appendChild(Object.assign(document.createElement('div'), { className: 'muted small', textContent: `Up next (${queue.length}):` }));
+  queue.forEach((q, i) => {
+    const row = document.createElement('div'); row.className = 'queue-item';
+    row.appendChild(Object.assign(document.createElement('span'), { textContent: q.file.name }));
+    row.appendChild(api.btn('✕', () => { const [x] = queue.splice(i, 1); batch.total--; if (x) x.resolve(null); showQueue(); }, { cls: 'icon-btn sm', title: 'Don’t analyze this one' }));
+    el.appendChild(row);
+  });
+}
+let lastError = '', lastCancelled = false;
+async function analyzeOne(file) {
+  lastError = ''; lastCancelled = false;
   const box = $('#choreoAnalyze');
-  const status = (t) => { $('#choreoStatus').textContent = t; };
+  const prefix = () => (batch.total > 1 ? `Video ${batch.done + 1} of ${batch.total} (${file.name}) · ` : '');
+  const status = (t) => { $('#choreoStatus').textContent = prefix() + t; };
   const video = $('#choreoVideo');
   const overlay = $('#choreoOverlay');
   const quality = ($('#choreoQuality') && $('#choreoQuality').value) || 'best';
   box.classList.remove('hidden');
   $('#choreoProgress').style.width = '0%';
   job = { cancelled: false };
+  if (!file.blob) {
+    status('Reading the video…');
+    try { file.blob = await file.load(); } catch (e) { job = null; lastError = String(e.message || e); status(`Could not read the video: ${lastError}`); return null; }
+  }
   const url = URL.createObjectURL(file.blob);
   const t0 = performance.now();
   try {
@@ -497,26 +548,30 @@ async function analyzeVideo(file) {
     render();
     return clip;
   } catch (e) {
-    status(e.message === 'cancelled' ? 'Cancelled.' : `Could not analyze: ${e.message || e}`);
-    if (e.message !== 'cancelled') console.error(e);
+    lastCancelled = e.message === 'cancelled';
+    lastError = String(e.message || e).split(' === ')[0].slice(0, 200);
+    status(lastCancelled ? 'Cancelled.' : `Could not analyze: ${lastError}`);
+    if (!lastCancelled) console.error(e);
     return null;
   } finally {
     job = null;
     URL.revokeObjectURL(url);
-    $('#btnChoreoCancel').textContent = 'Close';
+    if (file.load) file.blob = null;   // read again only if needed; keeps memory low with a long queue
+    video.removeAttribute('src'); video.load();
+    $('#btnChoreoCancel').textContent = queue.length ? 'Cancel' : 'Close';
   }
 }
 
-async function pickVideo() {
+async function pickVideos() {
   if (native) {
     const res = await native.openVideo();
-    if (!res) return null;
-    return { name: res.name, blob: new Blob([res.data]) };
+    if (!res) return [];
+    return (Array.isArray(res) ? res : [res]).map((r) => (r.data ? { name: r.name, blob: new Blob([r.data]) } : { name: r.name, load: async () => new Blob([await native.readVideo(r.path)]) }));
   }
   return new Promise((resolve) => {
     const input = $('#fileVideo');
     input.value = '';
-    input.onchange = () => { const f = input.files[0]; resolve(f ? { name: f.name, blob: f } : null); };
+    input.onchange = () => resolve([...input.files].map((f) => ({ name: f.name, blob: f })));
     input.click();
   });
 }
@@ -538,8 +593,17 @@ function deleteClip(clip) {
   const uses = api.project.choreo.filter((c) => c.clipId === clip.id).length + api.choreoLayers().filter((c) => c.clipId === clip.id).length;
   if (!confirm(`Delete the move clip “${clip.name}”${uses ? ` and its ${uses} placement${uses > 1 ? 's' : ''} on the timeline` : ''}?`)) return;
   api.state.clips = api.state.clips.filter((c) => c !== clip);
-  api.mutate(() => { api.project.choreo = api.project.choreo.filter((c) => c.clipId !== clip.id); api.project.choreoLayers = api.choreoLayers().filter((c) => c.clipId !== clip.id); });
+  api.mutate(() => {
+    const P = api.project;
+    P.choreo = P.choreo.filter((c) => c.clipId !== clip.id);
+    P.choreoLayers = api.choreoLayers().filter((c) => c.clipId !== clip.id);
+    // swapped-in stretches and formation layers that used this clip go back to the usual move
+    for (const c of P.choreo) if (c.subs) c.subs = c.subs.filter((x) => x.clipId !== clip.id);
+    for (const f of P.formations || []) for (const L of f.layers || []) if (L.clipId === clip.id) L.clipId = null;
+    for (const g of P.segments || []) for (const f of g.formations || []) for (const L of f.layers || []) if (L.clipId === clip.id) L.clipId = null;
+  });
   render();
+  api.renderChoreoTrack && api.renderChoreoTrack();
 }
 
 function render() {
@@ -615,14 +679,34 @@ function render() {
   }
 }
 
-$('#btnLoadVideo').addEventListener('click', async () => {
-  const file = await pickVideo();
-  if (file) { $('#btnChoreoCancel').textContent = 'Cancel'; analyzeVideo(file); }
-});
+function queueVideos(files) {
+  if (!files.length) return;
+  $('#btnChoreoCancel').textContent = 'Cancel';
+  $('#choreoAnalyze').classList.remove('hidden');
+  files.forEach((f) => analyzeVideo(f));
+}
+$('#btnLoadVideo').addEventListener('click', async () => queueVideos(await pickVideos()));
 $('#btnChoreoCancel').addEventListener('click', () => {
-  if (job) job.cancelled = true;
-  else $('#choreoAnalyze').classList.add('hidden');
+  // Cancel stops the current video and everything waiting behind it.
+  if (job || queue.length) {
+    queue.splice(0).forEach((q) => q.resolve(null));
+    if (job) job.cancelled = true;
+    showQueue();
+  } else $('#choreoAnalyze').classList.add('hidden');
 });
+// Drop video files anywhere on the Choreo tab to analyze them.
+const choreoPage = document.querySelector('[data-page="choreo"]');
+if (choreoPage) {
+  const isVideo = (f) => /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name);
+  choreoPage.addEventListener('dragover', (e) => {
+    if ([...(e.dataTransfer.items || [])].some((i) => i.kind === 'file')) { e.preventDefault(); choreoPage.classList.add('drop-on'); }
+  });
+  choreoPage.addEventListener('dragleave', (e) => { if (!choreoPage.contains(e.relatedTarget)) choreoPage.classList.remove('drop-on'); });
+  choreoPage.addEventListener('drop', (e) => {
+    e.preventDefault(); choreoPage.classList.remove('drop-on');
+    queueVideos([...e.dataTransfer.files].filter(isVideo).map((f) => ({ name: f.name, blob: f })));
+  });
+}
 
-window.StageChoreo = { render, analyzeVideo, placeClip, getLandmarker };
+window.StageChoreo = { render, analyzeVideo, queueVideos, placeClip, getLandmarker };
 render();

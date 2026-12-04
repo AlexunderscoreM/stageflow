@@ -883,3 +883,9 @@ body.has-groups #tlGroups { display: block; position: relative; border-top: 1px 
 .layer-note span { flex: 1; }
 .assign-item.layer b { color: #fcad70; }
 .clip-item .layer-add { color: #fcad70; font-size: 13px; }
+
+/* Choreo video queue */
+.choreo-queue { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.choreo-queue .queue-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+.choreo-queue .queue-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-page[data-page="choreo"].drop-on { outline: 2px dashed var(--accent, #7c8cff); outline-offset: -6px; }

@@ -215,9 +215,9 @@
       <!-- Choreo (skeleton) -->
       <div class="tab-page" data-page="choreo">
         <div class="page-head"><h2>Choreo</h2><button class="icon-btn sm close-panel" data-icon="x" title="Close panel"></button></div>
-        <p class="hint-text" style="margin-top:0">Load a video of someone dancing. StageFlow tracks their skeleton and turns it into a move clip you can put on any dancers in the 3D view.</p>
+        <p class="hint-text" style="margin-top:0">Load videos of someone dancing (pick several at once, or drop them here). StageFlow tracks their skeleton and turns it into a move clip you can put on any dancers in the 3D view.</p>
         <div class="add-row">
-          <button id="btnLoadVideo" class="filled" data-icon="video"><span>Analyze a video…</span></button>
+          <button id="btnLoadVideo" class="filled" data-icon="video" title="Pick one or many videos (or drop them on this panel). They are analyzed one after another."><span>Analyze videos…</span></button>
           <select id="choreoQuality" title="Best detail uses the large pose model (slower). Faster is fine for simple moves.">
             <option value="best">Best detail</option><option value="fast">Faster</option></select>
         </div>
@@ -227,6 +227,7 @@
           <div class="video-box"><video id="choreoVideo" muted playsinline></video><canvas id="choreoOverlay"></canvas></div>
           <div class="progress"><div id="choreoProgress"></div></div>
           <div id="choreoStatus" class="muted small"></div>
+          <div id="choreoQueue" class="choreo-queue hidden"></div>
           <div class="row-btns">
             <label class="switch small" title="Swap left and right (use when the video is filmed facing the dancer from the audience and you want the move as seen by the audience)"><input type="checkbox" id="choreoMirror" /><i></i><span>Mirror</span></label>
             <button id="btnChoreoCancel" class="tonal">Cancel</button>
@@ -492,7 +493,7 @@
 
   <input type="file" id="fileProject" accept=".stageflow,.json" hidden />
   <input type="file" id="fileAudio" accept=".mp3,.m4a,.wav,.aac,.ogg,.oga,.opus,.flac,.m4b,.mp4,.mov,.webm,audio/*,audio/mp4,audio/x-m4a" hidden />
-  <input type="file" id="fileVideo" accept="video/*" hidden />
+  <input type="file" id="fileVideo" accept="video/*" multiple hidden />
   <input type="file" id="filePdf" accept="application/pdf,.pdf" hidden />
   <script src="webnative.js"></script>
   <script src="render2d.js"></script>

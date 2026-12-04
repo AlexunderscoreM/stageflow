@@ -401,10 +401,31 @@ function baseChoreo(id, t, fade) {
   if (la) { const clip = api.clipById(la.clipId); if (clip && clip.frames && clip.frames.length) return { a: la, clip, fade }; }
   const list = api.project.choreo;
   if (!list || !list.length) return null;
+  // Overlapping moves on one dancer: the latest start is on top; it crossfades with the one underneath at its ends.
+  const hits = [];
   for (const a of list) {
     if (t >= a.start && t < a.start + a.duration && a.dancerIds.includes(id)) {
       const clip = api.clipById(a.clipId);
-      if (!clip || !clip.frames || !clip.frames.length) continue;
+      if (clip && clip.frames && clip.frames.length) hits.push(a);
+    }
+  }
+  if (!hits.length) return null;
+  hits.sort((x, y) => y.start - x.start);
+  const top = placementChoreo(hits[0], id, t, fade);
+  if (hits.length < 2) return top;
+  const a = hits[0], k = Math.max(0, Math.min(1, (t - a.start) / PLACE_BLEND, (a.start + a.duration - t) / PLACE_BLEND));
+  if (k >= 0.999) return top;
+  const under = placementChoreo(hits[1], id, t, fade);
+  if (!top) return under;
+  if (!under) return top;
+  const strip = (o) => ({ ...o, alt: undefined, altW: undefined });
+  return k >= 0.5 ? { ...strip(top), alt: strip(under), altW: 1 - k } : { ...strip(under), alt: strip(top), altW: k };
+}
+const PLACE_BLEND = 0.15;
+function placementChoreo(a, id, t, fade) {
+  {
+    {
+      const clip = api.clipById(a.clipId);
       // mirrored at this moment? (a mirrored stretch can flip it for part of the clip, blending at its edges)
       const amt = api.choreoMirrorAt ? api.choreoMirrorAt(a, id, t) : (api.choreoMirror ? (api.choreoMirror(a, id) ? 1 : 0) : (a.mirror ? 1 : 0));
       const mirror = amt >= 0.5;
@@ -419,7 +440,6 @@ function baseChoreo(id, t, fade) {
       return hit.k >= 0.5 ? { ...sub, alt: base, altW: 1 - hit.k } : { ...base, alt: sub, altW: hit.k };
     }
   }
-  return null;
 }
 
 function framePoints({ a, clip }, t) {

@@ -421,7 +421,7 @@
       return { filePath: filePath || null };
     },
     openAudio: async () => { const [f] = await pick('.mp3,.m4a,.wav,.aac,.ogg,.oga,.opus,.flac,.m4b,.mp4,.mov,.webm,audio/*,audio/mp4,audio/x-m4a'); return f ? { name: f.name, data: await blobToB64(f) } : null; },
-    openVideo: async () => { const [f] = await pick('video/*,.mp4,.mov,.webm,.m4v'); return f ? { name: f.name, data: new Uint8Array(await f.arrayBuffer()) } : null; },
+    openVideo: async () => { const fs = await pick('video/*,.mp4,.mov,.webm,.m4v', true); return fs && fs.length ? Promise.all([...fs].map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }))) : null; },
     openPdf: async () => { const [f] = await pick('application/pdf,.pdf'); return f ? { name: f.name, data: new Uint8Array(await f.arrayBuffer()) } : null; },
     captureStage: async ({ suggestedName }) => {
       // draw the formation at the playhead (no screen capture in a browser)
