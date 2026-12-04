@@ -519,10 +519,10 @@ function placeClip(clip) {
 }
 
 function deleteClip(clip) {
-  const uses = api.project.choreo.filter((c) => c.clipId === clip.id).length;
+  const uses = api.project.choreo.filter((c) => c.clipId === clip.id).length + api.choreoLayers().filter((c) => c.clipId === clip.id).length;
   if (!confirm(`Delete the move clip “${clip.name}”${uses ? ` and its ${uses} placement${uses > 1 ? 's' : ''} on the timeline` : ''}?`)) return;
   api.state.clips = api.state.clips.filter((c) => c !== clip);
-  api.mutate(() => { api.project.choreo = api.project.choreo.filter((c) => c.clipId !== clip.id); });
+  api.mutate(() => { api.project.choreo = api.project.choreo.filter((c) => c.clipId !== clip.id); api.project.choreoLayers = api.choreoLayers().filter((c) => c.clipId !== clip.id); });
   render();
 }
 
@@ -542,6 +542,7 @@ function render() {
     const acts = row.querySelector('.actions');
     acts.append(
       api.btn(`${api.ICONS.plus}`, () => placeClip(clip), { html: true, cls: 'icon-btn sm', title: 'Place on the selected dancers at the playhead' }),
+      api.btn('◆', () => api.addChoreoLayer(clip.id), { cls: 'icon-btn sm layer-add', title: 'Add as a choreo layer on the selected dancers at the playhead: it goes over their usual move, you pick which part of the video to use, and they go straight back to their usual move when it ends' }),
       api.btn(`${api.ICONS.edit}`, async () => { const n = await api.askText('Rename move clip', clip.name); if (n) { clip.name = n; api.markDirty(); render(); api.renderChoreoTrack(); } }, { html: true, cls: 'icon-btn sm', title: 'Rename' }),
       api.btn(`${api.ICONS.trash}`, () => deleteClip(clip), { html: true, cls: 'icon-btn sm', title: 'Delete clip' })
     );
@@ -580,6 +581,20 @@ function render() {
       api.renderAll();
       render();
     });
+    al.appendChild(row);
+  }
+  for (const L of [...api.choreoLayers()].sort((a, b) => a.start - b.start)) {
+    const clip = api.clipById(L.clipId);
+    const names = L.dancerIds.map((id) => (api.project.dancers.find((x) => x.id === id) || {}).name).filter(Boolean);
+    const row = document.createElement('div');
+    row.className = 'assign-item layer' + (S.selectedLayer === L.id ? ' sel' : '');
+    row.innerHTML = '<div class="meta"><b></b><div class="muted"></div></div>';
+    row.querySelector('b').textContent = `◆ Layer: ${clip ? clip.name : 'Missing clip'}${L.mirror ? ' (mirrored)' : ''}`;
+    row.querySelector('.muted').textContent = `${api.fmtTime(L.start)} – ${api.fmtTime(L.start + L.duration)} · video ${api.fmtNum(L.offset, 1)}–${api.fmtNum(L.offset + L.duration, 1)} s · ${names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ')}`;
+    row.title = names.join(', ');
+    const del = api.btn(api.ICONS.trash, (e) => { e.stopPropagation(); api.deleteChoreoLayer(L.id); }, { html: true, cls: 'icon-btn sm', title: 'Delete this layer' });
+    row.append(del);
+    row.addEventListener('click', () => { S.selectedLayer = L.id; api.setTime(L.start + 0.01); api.renderAll(); render(); api.openLayerPop(L.id); });
     al.appendChild(row);
   }
 }

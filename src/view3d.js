@@ -380,10 +380,23 @@ const MIRROR = (() => { const m = Array.from({ length: 33 }, (_, i) => i); const
 const pts = Array.from({ length: 33 }, () => new THREE.Vector3());
 const V = () => new THREE.Vector3();
 
+/** A choreo layer on top of everything else: those dancers do the layer's move (a trimmed part of a clip) while it
+    runs, and go straight back to their usual move when it ends (a tenth of a second blend so nothing jumps). */
+const LAYER_BLEND = 0.1;
 function activeChoreo(id, t) {
-  // dancers off the stage area (in the wings) never perform a move
   const fade = api.onStageWeight ? api.onStageWeight(id, t) : 1;
   if (fade <= 0) return null;
+  const base = baseChoreo(id, t, fade);
+  const L = api.choreoLayerAt ? api.choreoLayerAt(id, t) : null;
+  const lc = L && api.clipById(L.clipId);
+  if (!lc || !lc.frames || !lc.frames.length) return base;
+  const end = L.start + L.duration;
+  const k = Math.max(0, Math.min(1, (t - L.start) / LAYER_BLEND, (end - t) / LAYER_BLEND));
+  const lay = { a: { start: L.start, duration: L.duration, offset: L.offset || 0, mirror: !!L.mirror, clipId: L.clipId }, base: base ? base.base : null, clip: lc, fade, mix: null, w: base ? 1 : k };
+  if (!base || k >= 0.999) return lay;
+  return k >= 0.5 ? { ...lay, alt: base, altW: 1 - k } : { ...base, w: 1, alt: lay, altW: k };
+}
+function baseChoreo(id, t, fade) {
   const la = api.layerChoreo && api.layerChoreo(id, t);
   if (la) { const clip = api.clipById(la.clipId); if (clip && clip.frames && clip.frames.length) return { a: la, clip, fade }; }
   const list = api.project.choreo;
@@ -500,7 +513,7 @@ function applyChoreo(rec, active, t) {
   if (altP) { for (let i = 0; i < 33; i++) L[i].lerp(altP[i], active.altW); lift = lift * (1 - active.altW) + altLift * active.altW; }
   const B = rec.B;
   const w0 = a.wStart ?? a.start, w1 = a.wEnd ?? a.start + a.duration;
-  const w = Math.max(0, Math.min(1, (t - w0) / 0.25, (w1 - t) / 0.25)) * (active.fade ?? 1);
+  const w = (active.w != null ? active.w : Math.max(0, Math.min(1, (t - w0) / 0.25, (w1 - t) / 0.25))) * (active.fade ?? 1);
   const toWorld = wquat(rec.body);              // facing (yaw) of this dancer
   const W = (v) => v.clone().applyQuaternion(toWorld);
   const mid = (i, j) => V().addVectors(L[i], L[j]).multiplyScalar(0.5);

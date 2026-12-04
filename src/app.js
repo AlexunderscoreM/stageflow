@@ -174,6 +174,10 @@ function normalizeProject(p) {
       inLen: Math.max(0, Number.isFinite(Number(g.inLen)) ? Number(g.inLen) : 2), outLen: Math.max(0, Number.isFinite(Number(g.outLen)) ? Number(g.outLen) : 2),
       positions: g.positions && typeof g.positions === 'object' ? Object.fromEntries(Object.entries(g.positions).filter(([, v]) => v && Number.isFinite(+v.x) && Number.isFinite(+v.y)).map(([k2, v]) => [String(k2), { x: +v.x, y: +v.y }])) : {}
     })) : [],
+    choreoLayers: Array.isArray(p.choreoLayers) ? p.choreoLayers.filter((c) => c && c.clipId && Array.isArray(c.dancerIds)).map((c) => ({
+      id: String(c.id || uid()), clipId: String(c.clipId), dancerIds: c.dancerIds.map(String), start: Math.max(0, Number(c.start) || 0),
+      duration: Math.max(0.1, Number(c.duration) || 1), offset: Math.max(0, Number(c.offset) || 0), mirror: !!c.mirror
+    })) : [],
     choreo: Array.isArray(p.choreo) ? p.choreo.filter((c) => c && c.clipId).map((c) => ({
       id: String(c.id || uid()), clipId: String(c.clipId), dancerIds: Array.isArray(c.dancerIds) ? c.dancerIds.map(String) : [],
       start: Math.max(0, Number(c.start) || 0), duration: Math.max(0.1, Number(c.duration) || 1), offset: Math.max(0, Number(c.offset) || 0), mirror: !!c.mirror,
@@ -232,6 +236,7 @@ const state = {
   selectedChoreo: null,
   selectedEdit: null,
   selectedGroup: null,
+  selectedLayer: null,
   setName: null,            // dashboard set this segment belongs to
   view: 'dashboard'
 };
@@ -857,6 +862,8 @@ function deleteDancer(id) {
     for (const f of formations()) { delete f.positions[id]; delete f.paths[id]; }
     for (const g of groups()) { g.dancerIds = g.dancerIds.filter((x) => x !== id); delete g.positions[id]; }
     project.groups = groups().filter((g) => g.dancerIds.length);
+    for (const L of choreoLayers()) L.dancerIds = L.dancerIds.filter((x) => x !== id);
+    project.choreoLayers = choreoLayers().filter((L) => L.dancerIds.length);
     state.selected.delete(id);
   });
 }
@@ -1702,7 +1709,7 @@ window.addEventListener('mousemove', (e) => {
       if (p.x >= rx0 && p.x <= rx1 && p.y >= ry0 && p.y <= ry1) state.selected.add(d.id);
     }
     drawStage();
-  } else if (dr.type === 'tl-block' || dr.type === 'tl-scrub' || dr.type === 'tl-clip' || dr.type === 'tl-edit' || dr.type === 'tl-timing' || dr.type === 'tl-group') {
+  } else if (dr.type === 'tl-block' || dr.type === 'tl-scrub' || dr.type === 'tl-clip' || dr.type === 'tl-edit' || dr.type === 'tl-timing' || dr.type === 'tl-group' || dr.type === 'tl-layer') {
     timelineDragMove(e);
   }
 });
@@ -1719,6 +1726,8 @@ window.addEventListener('mouseup', () => {
   renderAll();
   if (dr.type === 'tl-edit' && !dr.moved) openEditPop(dr.c.id, dr.r.id);
   if (dr.type === 'tl-timing' && !dr.moved) { setTime(dr.base[dr.lead].s + 0.01); }
+  if (dr.type === 'tl-layer' && !dr.moved) { if (state.time < dr.L.start || state.time >= dr.L.start + dr.L.duration) setTime(dr.L.start + 0.01); openLayerPop(dr.L.id); }
+  if (dr.type === 'tl-layer' && dr.moved && window.StageChoreo) window.StageChoreo.render();
   if (dr.type === 'tl-group' && dr.moved) { placeGroupTrack(dr.g); compactGroupTracks(); renderGroupsLane(); }
   if (dr.type === 'tl-group' && !dr.moved) {
     const g = dr.g;
@@ -2118,8 +2127,51 @@ function renderChoreoTrack() {
   const anyEdits = laneRows.some(Boolean);
   const laneH = laneRows.map((n) => (n ? HEAD + Math.min(n, 6) * ROW + 2 : anyEdits || lanes > 1 ? 20 : 26));
   const laneTop = laneH.map((_, l) => 3 + laneH.slice(0, l).reduce((x, y) => x + y, 0));
-  document.body.style.setProperty('--choreo-h', `${Math.max(30, laneTop[lanes - 1] + laneH[lanes - 1] + 3)}px`);
-  if (!items.length) {
+  // choreo layers: their own lanes under the placed moves
+  const layers = [...choreoLayers()].sort((a, b) => a.start - b.start), layEnds = [], layLane = new Map();
+  for (const L of layers) { let k = layEnds.findIndex((e) => e <= L.start + 1e-6); if (k < 0) { k = layEnds.length; layEnds.push(0); } layEnds[k] = L.start + L.duration; layLane.set(L.id, k); }
+  const LAYER_H = 20, layTop = (items.length ? laneTop[lanes - 1] + laneH[lanes - 1] : 3) + 2;
+  document.body.style.setProperty('--choreo-h', `${Math.max(30, layTop + layEnds.length * LAYER_H + 3)}px`);
+  for (const L of layers) {
+    const clip = clipById(L.clipId);
+    const b = document.createElement('div');
+    b.className = 'tl-clip tl-layer' + (state.selectedLayer === L.id ? ' sel' : '') + (clip ? '' : ' missing');
+    b.dataset.id = L.id;
+    b.style.left = `${L.start * pps}px`; b.style.width = `${Math.max(10, L.duration * pps)}px`;
+    b.style.top = `${layTop + layLane.get(L.id) * LAYER_H}px`; b.style.height = `${LAYER_H - 2}px`;
+    const who = L.dancerIds.length > 3 ? `${L.dancerIds.length} dancers` : L.dancerIds.map(nameOfId).join(', ');
+    b.innerHTML = '<div class="h l"></div><span class="lbl"></span><div class="h r"></div>';
+    b.querySelector('.lbl').textContent = `◆ ${clip ? clip.name : 'Missing clip'}${L.mirror ? ' (mirrored)' : ''} · ${who}`;
+    b.title = `Choreo layer: ${clip ? clip.name : 'Missing clip'} (video ${fmtNum(L.offset, 1)}–${fmtNum(L.offset + L.duration, 1)} s)\n${fmtT(L.start)} – ${fmtT(L.start + L.duration)} · ${L.dancerIds.map(nameOfId).join(', ')}\nThey go straight back to their usual move when it ends.\nDrag to move · drag the left end to trim the start of the video, the right end to trim its end · click to edit`;
+    b.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      if (state.playing) pause();
+      closeEditPop();
+      state.selectedLayer = L.id; state.selectedEdit = null; state.selectedGroup = null; state.selectedChoreo = null;
+      const mode = e.target.classList.contains('l') ? 'l' : e.target.classList.contains('r') ? 'r' : 'move';
+      state.drag = { type: 'tl-layer', L, mode, x0: e.clientX, s0: L.start, d0: L.duration, o0: L.offset, moved: false, undoPushed: false };
+      for (const x of el.querySelectorAll('.tl-clip.sel')) x.classList.remove('sel');
+      b.classList.add('sel');
+    });
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      state.selectedLayer = L.id;
+      const sel = [...state.selected].filter((id) => project.dancers.some((d) => d.id === id));
+      showMenu(e.clientX, e.clientY, [
+        { label: 'Edit…', action: () => openLayerPop(L.id) },
+        { label: 'Go to its start', action: () => { setTime(L.start + 0.01); followPlayhead(true); } },
+        { label: `Select its ${L.dancerIds.length} dancer${L.dancerIds.length === 1 ? '' : 's'}`, action: () => { state.selected = new Set(L.dancerIds); selectionChanged(); } },
+        { label: 'Put it on the selected dancers', disabled: !sel.length, action: () => mutate(() => { L.dancerIds = sel; }) },
+        { label: L.mirror ? 'Un-mirror' : 'Mirror', action: () => mutate(() => { L.mirror = !L.mirror; }) },
+        { label: 'Duplicate (straight after it)', action: () => mutate(() => { choreoLayers().push({ ...L, id: uid(), dancerIds: [...L.dancerIds], start: L.start + L.duration }); }) },
+        { sep: true },
+        { label: 'Delete', key: 'Delete', danger: true, action: () => deleteChoreoLayer(L.id) }
+      ], `Choreo layer · ${fmtT(L.start)} – ${fmtT(L.start + L.duration)}`);
+    });
+    el.appendChild(b);
+  }
+  if (!items.length && !layers.length) {
     const hint = document.createElement('div');
     hint.className = 'tl-choreo-hint';
     hint.textContent = 'Move clips you place on dancers (Choreo tab) appear here';
@@ -2184,7 +2236,7 @@ function renderChoreoTrack() {
       if (state.playing) pause();
       state.selectedChoreo = c.id;
       state.selected = new Set(c.dancerIds);
-      state.selectedEdit = null; state.selectedGroup = null; closeEditPop();
+      state.selectedEdit = null; state.selectedGroup = null; state.selectedLayer = null; closeEditPop();
       state.drag = { type: 'tl-clip', c, mode: e.target.classList.contains('r') ? 'r' : 'move', x0: e.clientX, s0: c.start, d0: c.duration, mr0: (c.mirrorRanges || []).map((r) => [r.start, r.end]), moved: false, undoPushed: false };
       renderChoreoTrack(); renderDancerList(); renderSelectionProps(); drawStage();
       if (window.StageChoreo) window.StageChoreo.render();
@@ -2358,7 +2410,7 @@ function openEditPop(cid, eid) {
   renderChoreoTrack();
   place();
 }
-document.addEventListener('mousedown', (e) => { if (!e.target.closest('.edit-pop, .tl-edit, .tl-group, .ctx-menu')) closeEditPop(); });
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('.edit-pop, .tl-edit, .tl-group, .tl-layer, .ctx-menu')) closeEditPop(); });
 /** A 3 × 3 grid of arrows for picking which way to face (they match the 2D stage view). */
 function facingGrid(curDegs, count, onPick) {
   const flip = project.stage.audience === 'top' ? -1 : 1;
@@ -2453,6 +2505,129 @@ function effectiveChoreo(id, t = state.time) {
   return { a, sub: null, clipId: a.clipId, mirror: choreoMirror(a, id) };
 }
 
+/* ---- Choreo layers: a trimmed part of a move clip put on any dancers, over whatever move they're doing.
+   While it runs they do the layer; when it ends they go straight back to their usual move. Later starts win. ---- */
+function choreoLayers() { return project.choreoLayers || (project.choreoLayers = []); }
+function choreoLayerAt(id, t = state.time) {
+  let best = null;
+  for (const L of choreoLayers()) if (L.dancerIds.includes(id) && t >= L.start && t < L.start + L.duration && (!best || L.start >= best.start)) best = L;
+  return best;
+}
+/** Put a move clip on the selected dancers as a layer, starting at the playhead (the whole clip; trim it after). */
+function addChoreoLayer(clipId, ids = [...state.selected]) {
+  const clip = clipById(clipId);
+  ids = ids.filter((id) => project.dancers.some((d) => d.id === id));
+  if (!clip) return;
+  if (!ids.length) { flashNote('Select the dancers who should do this layer first (click them, or drag a box on the stage).'); return; }
+  const L = { id: uid(), clipId, dancerIds: ids, start: Math.round(state.time * 100) / 100, duration: Math.round(clip.duration * 100) / 100, offset: 0, mirror: false };
+  mutate(() => { choreoLayers().push(L); });
+  state.selectedLayer = L.id;
+  if (state.viewMode === '2d') setViewMode('split');
+  renderChoreoTrack();
+  openLayerPop(L.id);
+  flashNote('Choreo layer added. Set which part of the video to use and who does it; drag its ends on the timeline to trim.');
+}
+function deleteChoreoLayer(lid) {
+  closeEditPop();
+  mutate(() => { project.choreoLayers = choreoLayers().filter((L) => L.id !== lid); });
+  if (state.selectedLayer === lid) state.selectedLayer = null;
+  if (window.StageChoreo) window.StageChoreo.render();
+}
+function layerDragMove(e) {
+  const dr = state.drag, L = dr.L, clip = clipById(L.clipId);
+  const dx = e.clientX - dr.x0;
+  if (!dr.moved && Math.abs(dx) < 3) return;
+  if (!dr.undoPushed) { pushUndo(); dr.undoPushed = true; }
+  dr.moved = true;
+  const dt = dx / state.pps, R = (v) => Math.round(v * 1000) / 1000, MIN = 0.2;
+  const clipLen = clip ? clip.duration : Infinity;
+  if (dr.mode === 'move') L.start = R(Math.max(0, snapTime(dr.s0 + dt, e.shiftKey)));
+  else if (dr.mode === 'l') {
+    // trim the start of the video: the layer starts later and skips that much of the clip
+    const ns = clamp(snapTime(dr.s0 + dt, e.shiftKey), dr.s0 - dr.o0, dr.s0 + dr.d0 - MIN);
+    L.start = R(ns); L.offset = R(dr.o0 + ns - dr.s0); L.duration = R(dr.d0 - (ns - dr.s0));
+  } else L.duration = R(clamp(snapTime(dr.s0 + dr.d0 + dt, e.shiftKey) - dr.s0, MIN, clipLen - dr.o0));
+  renderChoreoTrack();
+}
+/** Editor for a choreo layer: which clip, which part of its video, when, who, mirrored. */
+function openLayerPop(lid) {
+  closeEditPop();
+  const pop = document.createElement('div'); pop.className = 'pop edit-pop layer-pop';
+  pop.addEventListener('mousedown', (e) => e.stopPropagation());
+  pop.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') closeEditPop(); });
+  document.body.appendChild(pop);
+  const find = () => choreoLayers().find((x) => x.id === lid);
+  const change = (fn) => { const L = find(); if (!L) return; mutate(() => fn(L)); if (window.StageChoreo) window.StageChoreo.render(); build(); };
+  function build() {
+    const L = find();
+    if (!L) { closeEditPop(); return; }
+    state.selectedLayer = lid;
+    const clip = clipById(L.clipId);
+    const clipLen = clip ? clip.duration : L.offset + L.duration;
+    pop.innerHTML = '';
+    const head = document.createElement('div'); head.className = 'pop-title ep-head';
+    head.innerHTML = '<span>Choreo layer</span><button class="x" title="Close">✕</button>';
+    head.lastChild.onclick = closeEditPop;
+    pop.appendChild(head);
+    pop.appendChild(Object.assign(document.createElement('div'), { className: 'muted small ep-note', textContent: 'While it runs, these dancers do this move instead of their usual one, and go straight back to it when it ends.' }));
+    const line = document.createElement('div'); line.className = 'ep-line';
+    const sl = document.createElement('select');
+    sl.innerHTML = state.clips.map((x) => `<option value="${x.id}">${String(x.name || 'Clip').replace(/[<>&"]/g, '')}</option>`).join('') + (clip ? '' : '<option value="">Missing clip</option>');
+    sl.value = clip ? L.clipId : '';
+    sl.addEventListener('change', () => { const c = clipById(sl.value); if (c) change((x) => { x.clipId = c.id; x.offset = Math.min(x.offset, Math.max(0, c.duration - 0.2)); x.duration = Math.min(x.duration, c.duration - x.offset); }); });
+    const mb = btn('Mirror', () => change((x) => { x.mirror = !x.mirror; }), { cls: 'mirror-btn' + (L.mirror ? ' on' : ''), title: 'Do the move mirrored (left and right swapped)' });
+    line.append(sl, mb);
+    pop.appendChild(line);
+    const num = (label, val, set, title) => {
+      const w = document.createElement('label'); w.className = 'mir-time'; w.title = title || '';
+      w.innerHTML = '<span></span><input type="text">';
+      w.firstChild.textContent = label;
+      const i = w.lastChild; i.value = fmtNum(val, 2);
+      i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
+      i.addEventListener('change', () => { const v = parseFloat(i.value); if (Number.isFinite(v)) set(v); else build(); });
+      return w;
+    };
+    pop.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: `Part of the video (seconds, of ${fmtNum(clipLen, 1)} s)` }));
+    const r1 = document.createElement('div'); r1.className = 'mir-row ep-times';
+    r1.append(num('From', L.offset, (v) => change((x) => { const endV = x.offset + x.duration; x.offset = clamp(v, 0, endV - 0.2); x.duration = endV - x.offset; }), 'Where in the video the layer starts'),
+      num('To', L.offset + L.duration, (v) => change((x) => { x.duration = clamp(v, x.offset + 0.2, clipLen) - x.offset; }), 'Where in the video the layer ends'));
+    pop.appendChild(r1);
+    pop.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: 'On the timeline' }));
+    const r2 = document.createElement('div'); r2.className = 'mir-row ep-times';
+    const ti = document.createElement('label'); ti.className = 'mir-time';
+    ti.innerHTML = '<span>Starts</span><input type="text">';
+    const tin = ti.lastChild; tin.value = fmtT(L.start);
+    tin.addEventListener('keydown', (e) => { if (e.key === 'Enter') tin.blur(); });
+    tin.addEventListener('change', () => { const v = useCounts() ? parseCount(tin.value) : parseFloat(tin.value); if (v != null && Number.isFinite(v)) change((x) => { x.start = Math.max(0, v); }); else build(); });
+    ti.appendChild(btn(ICONS.playhead, () => change((x) => { x.start = Math.round(state.time * 100) / 100; }), { html: true, cls: 'icon-btn sm', title: 'Start at the playhead' }));
+    const ends = Object.assign(document.createElement('div'), { className: 'muted small', textContent: `Ends ${fmtT(L.start + L.duration)} (${fmtNum(L.duration, 1)} s)` });
+    r2.append(ti, ends);
+    pop.appendChild(r2);
+    pop.appendChild(Object.assign(document.createElement('div'), { className: 'sub-title', textContent: 'Who' }));
+    const who = document.createElement('div'); who.className = 'ep-who';
+    who.appendChild(btn('Selected dancers', () => { const ids = [...state.selected].filter((id) => project.dancers.some((d) => d.id === id)); if (ids.length) change((x) => { x.dancerIds = ids; }); else flashNote('Select some dancers first.'); }, { cls: 'ep-chip', title: 'Use the dancers selected on the stage' }));
+    for (const d of project.dancers) {
+      const on = L.dancerIds.includes(d.id);
+      who.appendChild(btn(d.name, () => change((x) => { if (on) { if (x.dancerIds.length > 1) x.dancerIds = x.dancerIds.filter((y) => y !== d.id); } else x.dancerIds.push(d.id); }),
+        { cls: 'ep-chip' + (on ? ' on' : ''), title: on ? 'Click to take them off this layer' : 'Click to add them' }));
+    }
+    pop.appendChild(who);
+    const foot = document.createElement('div'); foot.className = 'ep-foot';
+    foot.append(btn('Go to start', () => { setTime(L.start + 0.01); followPlayhead(true); }, { cls: 'text-btn' }),
+      btn('Delete', () => deleteChoreoLayer(lid), { cls: 'text-btn danger' }));
+    pop.appendChild(foot);
+    renderChoreoTrack();
+    place();
+  }
+  function place() {
+    const bar = document.querySelector(`.tl-layer[data-id="${lid}"]`);
+    const rc = bar ? bar.getBoundingClientRect() : { left: innerWidth / 2 - 150, top: innerHeight - 220 };
+    pop.style.left = `${clamp(rc.left + 10, 8, innerWidth - pop.offsetWidth - 8)}px`;
+    pop.style.top = `${clamp(rc.top - pop.offsetHeight - 6, 8, innerHeight - pop.offsetHeight - 8)}px`;
+  }
+  build();
+}
+
 /* ---- choreo edits as bars on the timeline: mirrored stretches, turns (facing) and swapped moves ---- */
 const EDIT_LISTS = { mirror: 'mirrorRanges', turn: 'turns', sub: 'subs' };
 /** All the edits on a placement, as { kind, r }. */
@@ -2525,7 +2700,7 @@ function choreoAt(id, t = state.time) {
 function choreoKey() {
   const t = state.time;
   return project.choreo.filter((a) => t >= a.start && t < a.start + a.duration).map((a) => a.id).join(',') + '|' +
-    [...state.selected].map((id) => { const a = choreoAt(id, t); const e = a && a.subs && a.subs.length ? effectiveChoreo(id, t) : null; return (isOffStage(id, t) ? 'o' : 'i') + (a && a.turns && a.turns.length ? Math.round(choreoFacingAt(a, id, t) / 45) : '') + (e && e.sub ? e.sub.id : ''); }).join('');
+    [...state.selected].map((id) => (choreoLayerAt(id, t) || {}).id || '').join('') + [...state.selected].map((id) => { const a = choreoAt(id, t); const e = a && a.subs && a.subs.length ? effectiveChoreo(id, t) : null; return (isOffStage(id, t) ? 'o' : 'i') + (a && a.turns && a.turns.length ? Math.round(choreoFacingAt(a, id, t) / 45) : '') + (e && e.sub ? e.sub.id : ''); }).join('');
 }
 /** Give the selected dancers a different move (or none) at the playhead, keeping the same section of music. */
 function setDancersChoreo(ids, clipId, mirror) {
@@ -2609,6 +2784,15 @@ function renderChoreoProps(el, sel) {
   if (sel.length > 1 && onIds.length > 1) row(`All ${onIds.length} on stage`, onIds, false);
   for (const d of sel) row(d.name, [d.id], isOffStage(d.id));
   el.appendChild(rows);
+  const onLayer = [...new Set(sel.map((d) => choreoLayerAt(d.id)).filter(Boolean))];
+  for (const L of onLayer) {
+    const c = clipById(L.clipId), mine = sel.filter((d) => L.dancerIds.includes(d.id));
+    const n = document.createElement('div'); n.className = 'layer-note';
+    n.innerHTML = '<span></span><button class="text-btn">Edit</button>';
+    n.firstChild.textContent = `◆ ${mine.length === 1 ? mine[0].name : `${mine.length} of them`} ${mine.length === 1 ? 'is' : 'are'} on a choreo layer (${c ? c.name : 'missing clip'}) until ${fmtT(L.start + L.duration)}, then back to the move above.`;
+    n.lastChild.onclick = () => openLayerPop(L.id);
+    el.appendChild(n);
+  }
   renderFacing(el, sel);
   renderMirrorStretches(el, sel);
   el.appendChild(howTo('Who can do choreo?', 'Each dancer on stage can do any move clip, mirrored or not. Dancers off the stage area (more than ' + offStageMargin() + ' ' + project.stage.unit + ' past the edge, e.g. in the wings) never do choreo; the move fades out as they walk off and back in as they walk on.'));
@@ -2786,7 +2970,7 @@ function timeFromEvent(e) {
 }
 
 function timelineBlockDown(e, f) {
-  state.selectedGroup = null;
+  state.selectedGroup = null; state.selectedLayer = null;
   if (e.button !== 0) return;
   e.stopPropagation();
   if (state.playing) pause();
@@ -2808,6 +2992,7 @@ function timelineDragMove(e) {
   if (dr.type === 'tl-edit') { editDragMove(e); return; }
   if (dr.type === 'tl-timing') { timingDragMove(e); return; }
   if (dr.type === 'tl-group') { groupDragMove(e); return; }
+  if (dr.type === 'tl-layer') { layerDragMove(e); return; }
   const dxPx = e.clientX - dr.x0;
   if (!dr.moved && Math.abs(dxPx) < 3) return;
   if (!dr.undoPushed) { pushUndo(); dr.undoPushed = true; }
@@ -4468,6 +4653,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '[') gotoFormation(-1);
   else if (e.key === ']') gotoFormation(1);
   else if (e.key === 'Home') { setTime(0); tlScroll.scrollLeft = 0; }
+  else if (e.key === 'Delete' && state.selectedLayer && choreoLayers().some((L) => L.id === state.selectedLayer)) { deleteChoreoLayer(state.selectedLayer); }
   else if (e.key === 'Delete' && state.selectedGroup && groups().some((g) => g.id === state.selectedGroup)) { deleteGroup(state.selectedGroup); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedEdit && state.selectedChoreo && findEdit(state.selectedChoreo, state.selectedEdit)) { removeEdit(state.selectedChoreo, state.selectedEdit); }
   else if (e.key === 'Delete' && state.selectedChoreo) { removeChoreo(state.selectedChoreo); }
@@ -4589,7 +4775,7 @@ window.__stageflow = {
   skillOf, hasBeats, beatAt, timeOfBeat, countLabel, countOf, phraseIndexes, parseCount, fmtT, updateTimeDisplay,
   mutate, pause, play, togglePlay, renderAll, showView, saveProject, newProject, confirmDiscard, defaultProject, normalizeProject, exportPng,
   askText, formations, activeFormation, panelFormationIndex, timelineDuration, fmtTime, fmtNum, uid, ICONS, btn, setLeftTab, setPanel, setVolume,
-  removeChoreo, clipById, groups, newGroupFormation, offStageSpot, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, choreoSubAt, dancerLook, layerChoreo, blockIndexAt,
+  removeChoreo, clipById, choreoLayerAt, addChoreoLayer, openLayerPop, deleteChoreoLayer, choreoLayers, groups, newGroupFormation, offStageSpot, renderChoreoTrack, pushUndo, isOffStage, onStageWeight, choreoMirror, choreoMirrorAt, choreoFacingAt, choreoSubAt, dancerLook, layerChoreo, blockIndexAt,
   drawStage: () => drawStage(), saveNotice,
   renderChoreoUI: () => window.StageChoreo && window.StageChoreo.render()
 };

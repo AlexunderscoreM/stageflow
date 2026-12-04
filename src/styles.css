@@ -870,3 +870,16 @@ body.has-groups #tlGroups { display: block; position: relative; border-top: 1px 
 .group-pop .ep-times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .group-pop .mir-time { flex-direction: column; align-items: stretch; gap: 2px; }
 .group-pop .mir-time span { white-space: nowrap; font-size: 11px; }
+
+/* Choreo layers: a trimmed move over the usual one */
+.tl-clip.tl-layer { background: #5b3a1e; box-shadow: inset 0 0 0 1px rgba(252,173,112,.7); color: #ffe0c7; }
+.tl-clip.tl-layer.sel { background: #fcad70; color: #2b1700; }
+.tl-clip.tl-layer .lbl { display: block; flex: 1; min-width: 0; height: auto; line-height: normal; }
+.tl-clip .h.l { position: absolute; left: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
+.tl-clip .h.l:hover, .tl-clip .h.r:hover { background: rgba(255,255,255,.2); }
+.layer-pop .ep-line select { flex: 1; }
+.layer-pop .mir-time .icon-btn { flex: none; }
+.layer-note { display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(252,173,112,.12); font-size: 12px; }
+.layer-note span { flex: 1; }
+.assign-item.layer b { color: #fcad70; }
+.clip-item .layer-add { color: #fcad70; font-size: 13px; }
